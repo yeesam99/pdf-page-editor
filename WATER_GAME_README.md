@@ -33,3 +33,16 @@ Render 프런트엔드와 mongle-game-server를 모두 새 커밋으로 배포�
 Node 문법 검사와 자동 테스트 5개(스폰, 장애물/물줄기, 연쇄폭발/탈출, 승패, 실제 WebSocket 6인 입장 및 7인 거절)를 통과했습니다. 브라우저 화면과 실제 Render 다중 사용자 플레이는 배포 후 확인해야 합니다.
 
 온라인 개인전만 포함합니다. 혼자 플레이/AI/팀전/영구 전적은 없습니다. 서버 재시작 시 방과 진행 중 경기는 초기화됩니다. Render 인스턴스는 1개로 운영하세요. 기존 게임 서버와 PDF 서버 코드를 통째로 교체하지 않는 추가 패키지입니다.
+
+## 1.1.0 디자인 업데이트
+원작 에셋을 포함하지 않는 자체 Canvas 그래픽입니다. 입체 블록·나무 상자, 얼굴/몸/걷기 동작, 광택 물풍선, 움직이는 물결, 아이템 아이콘, 결과 패널, 모바일 버튼을 개선했습니다. 정적 맵은 캐시하여 매 프레임 재생성을 피합니다.
+기존 1.0.0 설치자는 frontend/water-game.html과 frontend/water-game.js를 교체하면 됩니다. 최초 설치자는 위 설치 절차를 실행하세요.
+테스트: node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs (총 6개). 렌더러 테스트는 모의 Canvas로 실행 경로를 검사하며 실제 브라우저 시각 검증을 대체하지 않습니다.
+
+## 1.2.0 내 물풍선 범위·능력치
+- 내가 설치한 물풍선만 옅은 파란 점선으로 직접 폭발 범위를 표시합니다.
+- 벽 앞에서 멈추고 상자/다른 물풍선 칸까지 표시합니다. 연쇄 폭발의 추가 범위는 포함하지 않습니다.
+- 맵이 바뀌면 표시도 갱신합니다. 설치 당시 물풍선의 사거리를 사용합니다.
+- 경기장 위에 물줄기 N칸, 설치 중/최대 개수, 이동속도 단계(기본 1단계)를 표시합니다.
+- 기존 설치자는 frontend/water-game.html, frontend/water-game.js를 교체하고 프런트엔드를 배포하세요. 서버 변경은 없습니다.
+- 테스트: node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-preview.test.cjs (9개 통과). 실제 브라우저/Render 검증은 미실시.
