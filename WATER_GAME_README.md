@@ -46,3 +46,18 @@ Node 문법 검사와 자동 테스트 5개(스폰, 장애물/물줄기, 연쇄�
 - 경기장 위에 물줄기 N칸, 설치 중/최대 개수, 이동속도 단계(기본 1단계)를 표시합니다.
 - 기존 설치자는 frontend/water-game.html, frontend/water-game.js를 교체하고 프런트엔드를 배포하세요. 서버 변경은 없습니다.
 - 테스트: node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-preview.test.cjs (9개 통과). 실제 브라우저/Render 검증은 미실시.
+
+## 1.3.0 연속 이동
+칸 단위 이동을 연속 좌표로 변경했습니다. 서버는 약 60Hz로 이동을 처리하고 20Hz로 상태를 전달합니다. 내 캐릭터 입력은 클라이언트에서 즉시 예측하고 서버 상태와 보정하며, 다른 캐릭터는 프레임 시간에 따른 보간을 사용합니다. 벽 모서리에서 통로 중심으로 이동을 보조합니다. 이동 속도 수치는 기존과 동일합니다.
+서버와 브라우저가 frontend/water-motion.js의 동일한 충돌 로직을 사용합니다. 물풍선은 가장 가까운 칸에 설치하며 설치 시 겹쳐 있던 캐릭터는 빠져나올 수 있지만 재진입할 수 없습니다. 아이템과 물줄기 판정도 연속 좌표에 맞췄습니다.
+
+### 기존 버전에서 업데이트
+압축을 프로젝트 루트에 풀고 아래 명령을 실행하세요. 이번에는 게임 서버와 프런트엔드를 모두 배포해야 합니다. 서버 배포 시 진행 중인 방은 초기화됩니다.
+```powershell
+node install-water-game.cjs
+node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-preview.test.cjs game-server/test/water-motion.test.cjs
+git add frontend/water-game.html frontend/water-game.js frontend/water-motion.js game-server/water-core.cjs game-server/water-service.cjs game-server/server.cjs game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-motion.test.cjs install-water-game.cjs WATER_GAME_README.md WATER_GAME_CHANGELOG.md WATER_GAME_TEST.md
+git commit -m "물풍선 연속 이동과 입력 예측 적용"
+git push origin main
+```
+설치 스크립트는 새 이동 모듈의 게임 서버 정적 제공도 연결합니다. 서버의 require 경로 때문에 frontend/water-motion.js도 반드시 함께 배포하세요. 15개 자동 테스트 통과. 실제 네트워크 지연 환경의 조작감과 모바일 플레이는 배포 후 확인이 필요합니다.

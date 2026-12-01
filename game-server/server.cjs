@@ -11,7 +11,7 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const manager=new Rooms({now:()=>base+performance.now(),...roomOptions});
  const mazeManager=new MazeRooms({now:()=>base+performance.now(),...roomOptions});
  const blockManager=manager;
- const assets=new Set(['water-game.html','water-game.js','code-game.html','code-game.js','puyo-game.html','puyo-game.css','puyo-game.js','puyo-core.js','arcade.html','block-online.html','block-online.css','block-online.js','block-online-config.js','block-online-engine.js','block-battle-core.js','block-game-core.js','block-game.html','block-game.css','block-game.js']);
+ const assets=new Set(['water-motion.js','water-game.html','water-game.js','code-game.html','code-game.js','puyo-game.html','puyo-game.css','puyo-game.js','puyo-core.js','arcade.html','block-online.html','block-online.css','block-online.js','block-online-config.js','block-online-engine.js','block-battle-core.js','block-game-core.js','block-game.html','block-game.css','block-game.js']);
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
  for(const file of ['maze-online.html','maze-online.css','maze-online.js'])assets.add(file);
  const server=http.createServer((req,res)=>{let url;try{url=new URL(req.url,'http://localhost');}catch{res.writeHead(400).end();return;}
