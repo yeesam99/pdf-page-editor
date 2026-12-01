@@ -10,3 +10,8 @@ node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs g
 node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-preview.test.cjs game-server/test/water-motion.test.cjs
 15개 통과. 추가 검증: 60/120프레임 이동거리 일치, 벽/상자 관통 방지, 물풍선 탈출/재진입 차단, 회전 보조, 입력 정지/갇힘, 소수 좌표의 아이템/물줄기 판정. 렌더러 테스트에 로컬 예측 실행 포함.
 실제 브라우저의 FPS, WAN 지연/패킷 지연 상황, 모바일 조작감은 미측정.
+
+## 1.4.0
+node --test game-server/test/water.test.cjs game-server/test/water-ui.test.cjs game-server/test/water-preview.test.cjs game-server/test/water-motion.test.cjs
+18개 통과. 중앙선 유지, 중심 회전, 해제 후 칸 중심 정지, 막힌 회전, 지연된 확인 응답의 미처리 입력 재적용, 서버 시간 예산, 갇힘 상태 입력 확인 검증 포함.
+브라우저 및 Render 실환경 플레이 검증은 미실시. 두 서버 배포 후 새로고침하여 직진/반전/모서리/물풍선 설치와 재접속을 확인하세요.
