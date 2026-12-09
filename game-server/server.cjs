@@ -6,6 +6,7 @@ const {performance}=require('node:perf_hooks');
 const {WebSocketServer,WebSocket}=require('ws');
 const {Rooms}=require('./rooms.cjs');
 const {MazeRooms}=require('./maze-rooms.cjs');
+const {serveRoomDirectory}=require('./room-directory.cjs');
 const base=Date.now()-performance.now();
 function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS||''}={}){
  const manager=new Rooms({now:()=>base+performance.now(),...roomOptions});
@@ -13,9 +14,10 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const blockManager=manager;
  const assets=new Set(['penguin-core.js','penguin-game.js','penguin-game.html','penguin-game.css','water-motion.js','water-game.html','water-game.js','code-game.html','code-game.js','puyo-game.html','puyo-game.css','puyo-game.js','puyo-core.js','arcade.html','block-online.html','block-online.css','block-online.js','block-online-config.js','block-online-engine.js','block-battle-core.js','block-game-core.js','block-game.html','block-game.css','block-game.js']);
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
- for(const file of ['maze-online.html','maze-online.css','maze-online.js'])assets.add(file);
+ for(const file of ['maze-online.html','maze-online.css','maze-online.js','room-directory.js','room-directory.css'])assets.add(file);
  const server=http.createServer((req,res)=>{let url;try{url=new URL(req.url,'http://localhost');}catch{res.writeHead(400).end();return;}
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Cache-Control','no-store');
+   if(url.pathname==='/rooms'){serveRoomDirectory(req,res,url,roomGames,allowedOrigins);return;}
    if(url.pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,puyoProtocol:1,protocol:2,modes:['score','battle','team'],games:['block','maze'],mazeVersion:3}));return;}
    const file=url.pathname==='/'?'block-online.html':url.pathname.slice(1);if(!assets.has(file)||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end('Not found');return;}
    fs.readFile(path.join(__dirname,'../frontend',file),(err,data)=>{if(err){res.writeHead(404).end();return;}res.writeHead(200,{'Content-Type':mime[path.extname(file)]});res.end(req.method==='HEAD'?undefined:data);});
@@ -25,6 +27,14 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const penguinService=require('./penguin-service.cjs').attachPenguin(server,{allowedOrigins});
  const waterService=require('./water-service.cjs').attachWater(server,{allowedOrigins});
  const codeService=require('./code-service.cjs').attachCode(server,{allowedOrigins});
+ const roomGames=new Map([
+   ['block',{rooms:manager.rooms,phase:'waiting',maxPlayers:4}],
+   ['maze',{rooms:mazeManager.rooms,phase:'waiting',maxPlayers:4}],
+   ['puyo',{rooms:puyoService.manager.rooms,phase:'waiting',maxPlayers:4}],
+   ['code',{rooms:codeService.rooms,phase:'lobby',maxPlayers:6}],
+   ['water',{rooms:waterService.rooms,phase:'lobby',maxPlayers:6}],
+   ['penguin',{rooms:penguinService.rooms,phase:'lobby',maxPlayers:6}]
+ ]);
  server.on('upgrade',(req,socket,head)=>{
    if(req.url==='/penguin-ws')return;
    if(req.url==='/water-ws'||req.url==='/puyo-ws'||req.url==='/code-ws')return;
@@ -67,7 +77,7 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const stateTimer=setInterval(()=>{for(const r of manager.rooms.values())broadcast(r);for(const r of mazeManager.rooms.values())broadcast(r,mazeManager);},100);
  const heartbeat=setInterval(()=>{for(const ws of wss.clients)ws.checkAlive?.();},10000);
  function close(){penguinService.close();waterService.close();codeService.close();puyoService.close();clearInterval(simulation);clearInterval(stateTimer);clearInterval(heartbeat);for(const ws of wss.clients)ws.terminate();wss.close();return new Promise(resolve=>server.close(resolve));}
- return{server,wss,manager,mazeManager,close};
+ return{server,wss,manager,mazeManager,puyoService,close};
 }
 if(require.main===module){const app=createServer();app.server.listen(Number(process.env.PORT)||3001,'0.0.0.0',()=>console.log('Mongle online server listening on '+app.server.address().port));for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>app.close().then(()=>process.exit(0)));}
 module.exports={createServer};
