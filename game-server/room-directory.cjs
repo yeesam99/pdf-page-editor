@@ -3,7 +3,7 @@
 // Publish only lobby metadata. Never serialize players, sessions or game state.
 function listRooms({rooms, phase, maxPlayers}) {
   return [...rooms.values()].reverse().filter(room =>
-    room.phase === phase && room.players.some(player => player.client || player.ws?.readyState === 1)
+    room.phase === phase && !room.practice && room.players.some(player => player.client || player.ws?.readyState === 1)
   ).map(room => ({
     code: room.code,
     hostName: room.players.find(player => player.id === room.host)?.name || '방장',

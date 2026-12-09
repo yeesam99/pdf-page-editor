@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f6f2e9"><title>몽글 달무티 · 오늘은 내가 왕!</title><link rel="stylesheet" href="dalmuti-game.css?v=1"><link rel="stylesheet" href="room-directory.css?v=1">
+<script defer src="block-online-config.js"></script><script defer src="dalmuti-core.js?v=1"></script><script defer src="dalmuti-game.js?v=1"></script></head>
+<body>
+<header><a class="brand" href="arcade.html"><span>♛</span> 몽글 아케이드</a><div><button id="help" class="quiet">처음이에요 · 룰 배우기</button><a href="arcade.html">로비로 ↗</a></div></header>
+<main>
+<section class="hero"><div><p class="eyebrow">SMALL CARDS, A LITTLE KINGDOM</p><h1>오늘은 내가 <em>달무티!</em></h1><p>같은 숫자끼리, 더 작은 숫자로.<br>손에 든 카드를 가장 먼저 비워보세요.</p></div><div class="hero-cards" aria-hidden="true"><i>12<small>일꾼</small></i><i>♛<strong>1</strong></i><i>★<small>광대</small></i></div></section>
+<p id="status" class="connection" role="status" aria-live="polite">4~8명 온라인 대전 · 혼자라면 AI와 먼저 연습해보세요.</p>
+<section id="entry">
+ <div class="quick-rules"><article><b>01 · 작은 숫자가 강해요</b><p>8보다 6이 강하고, 1이 가장 강해요.</p></article><article><b>02 · 장수는 똑같이</b><p>8 세 장 위에는 6 세 장. 두 장은 안 돼요.</p></article><article><b>03 · 먼저 비우면 승리</b><p>못 내거나 아껴두고 싶다면 패스해도 돼요.</p></article></div>
+ <div class="entry-panel panel"><div><span class="eyebrow">TAKE A SEAT</span><h2>작은 왕국에 모여요</h2><p>첫 판은 세금 없이 시작해요.<br>진행 중에도 지금 할 일을 안내해드려요.</p><button id="practice" class="practice">✦ AI 3명과 혼자 연습하기</button><small>연습방은 공개 목록에 표시되지 않아요.</small></div><div class="entry-form"><label>내 닉네임<input id="name" maxlength="12" placeholder="예: 왕이될몽글" autocomplete="nickname"></label><button id="create" class="primary">새 방 만들기</button><label>친구의 방 코드<input id="code" maxlength="6" inputmode="numeric" placeholder="6자리 숫자"></label><button id="join">코드로 입장</button></div></div>
+</section>
+<section id="room" hidden>
+ <div class="room-bar panel"><div><span id="round-label" class="eyebrow"></span><strong>방 <span id="room-code"></span></strong></div><div class="room-actions"><button id="copy" class="quiet">코드 복사</button><button id="ready">준비 완료</button><label id="round-setting">판 수 <select id="rounds"><option value="3">3판</option><option value="5">5판</option><option value="10">10판</option></select></label><button id="start" class="primary">게임 시작</button><button id="next" class="primary" hidden>다음 판 시작</button><button id="rematch" hidden>새 경기 준비</button><button id="leave" class="quiet">나가기</button></div></div>
+ <div class="game-layout"><aside class="panel players-panel"><div class="section-title"><h2>우리 왕국</h2><span id="player-count"></span></div><p class="muted small">위에서 아래로 차례가 돌아요.<br>왕관은 계급, 방장은 방 관리 역할이에요.</p><div id="players"></div><details><summary>최근 진행 보기</summary><ol id="log"></ol></details></aside>
+ <div class="play-column">
+ <section class="coach" aria-live="polite"><span id="step-label" class="eyebrow"></span><h2 id="turn-title"></h2><p id="instruction"></p><span id="timer" class="timer"></span></section>
+ <section id="decision" class="panel decision" hidden><h2>광대 두 장! 혁명할까요?</h2><p id="revolution-note"></p><div><button id="revolution-yes" class="primary">혁명 선언</button><button id="revolution-no">하지 않기</button></div></section>
+ <section class="table panel"><div class="section-title"><h2 id="table-title">가운데 카드</h2><span id="table-rule" class="rule-badge"></span></div><div id="table-cards" class="table-cards"></div><p id="table-caption" class="muted"></p></section>
+ <section id="results" class="panel results" hidden><h2 id="result-title"></h2><p id="result-note"></p><ol id="rankings"></ol></section>
+ <section id="hand-panel" class="hand-panel panel"><div class="section-title"><h2>내 카드 <span id="hand-count"></span></h2><span class="muted small">1 최강 ← 숫자가 작을수록 강해요</span></div><p id="hand-note" class="muted"></p><div id="hand" class="hand"></div><p id="selection-note" class="selection-note" role="status"></p><div class="hand-actions"><button id="suggest">낼 수 있는 조합 추천</button><button id="clear" class="quiet">선택 해제</button><button id="submit" class="primary">선택한 카드 내기</button><button id="pass">패스</button></div><details id="receipt" hidden><summary>이번 판 세금 교환 내역</summary><p id="receipt-text"></p></details></section>
+ </div></div>
+</section>
+<details class="rules panel"><summary>헷갈릴 때 보는 규칙 · 광대 / 패스 / 세금 / 점수</summary><div class="rules-grid"><article><h3>광대는 어떻게 내나요?</h3><p>혼자 또는 광대끼리 내면 가장 약한 13입니다. 숫자 카드와 함께 내면 그 숫자가 됩니다. 7 두 장 + 광대 한 장은 7 세 장이에요.</p></article><article><h3>패스하면 끝인가요?</h3><p>아니요. 다음 차례에 다시 낼 수 있어요. 마지막 제출자 외에 모두 연속으로 패스하면 새로 시작합니다. 마지막 제출자가 손패를 비웠다면 다음 사람이 시작해요.</p></article><article><h3>세금은 왜 내나요?</h3><p>둘째 판부터 큰 하인은 가장 좋은 2장을 달무티에게, 작은 하인은 1장을 부달무티에게 줍니다. 달무티 쪽은 원하는 카드를 같은 장수로 돌려줘요. 광대는 세금에서 가장 약한 카드입니다.</p></article><article><h3>혁명과 최종 우승</h3><p>배분받은 광대 두 장으로 혁명을 선언하면 세금이 없어져요. 큰 하인이 선언하면 모든 계급도 역순이 됩니다. 각 판은 먼저 비운 순서로 점수: 4명이면 3·2·1·0점. 정한 판 수의 합계가 가장 높으면 우승, 동점은 공동 우승이에요.</p></article></div><p class="muted small">온라인 편의 규칙: 첫 판 무작위 계급·세금 생략 / 일반 차례 45초, 연습 90초 / 시간 초과 시 자동 제출 또는 패스 / 세금 60초 후 자동 선택 / 혁명 20초 미선택 시 하지 않기 / 연결 종료 60초 후 자동 플레이, 재접속 시 직접 조작 복귀.</p></details>
+<footer>지금은 일꾼이어도, 다음 판엔 왕이 될 수 있어요. ♛</footer>
+</main>
+<dialog id="tutorial"><button id="close-help" class="dialog-close" aria-label="설명 닫기">×</button><p class="eyebrow">30 SECONDS TO YOUR FIRST GAME</p><h2>이 카드 위에 무엇을 낼까요?</h2><p>가운데에는 <b>8 카드 세 장</b>이 놓였어요.</p><div class="demo-cards" aria-label="8 세 장"><i>8</i><i>8</i><i>8</i></div><div class="demo-options"><button data-demo="count">6 두 장</button><button data-demo="correct">6 세 장</button><button data-demo="rank">9 세 장</button></div><p id="demo-feedback" role="status">하나를 골라보세요. 틀려도 괜찮아요!</p><div class="lesson"><b>같은 장수 + 더 작은 숫자</b><p>낼 카드가 없으면 패스하세요. 내 손패를 먼저 비우면 높은 계급이 됩니다. 게임 중 <b>조합 추천</b> 버튼이 도와줄 거예요.</p></div><button id="finish-help" class="primary">알겠어요, 해볼게요</button></dialog>
+<script defer src="room-directory.js?v=1" data-game="dalmuti"></script>
+</body></html>

@@ -2,6 +2,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {once} = require('node:events');
+const {setTimeout: delay} = require('node:timers/promises');
 const {WebSocket} = require('ws');
 const {createServer} = require('../server.cjs');
 
@@ -92,7 +93,16 @@ for (const config of games) test(`${config.game}: discover, join, full lobby, st
   assert.equal((await rooms(config.game)).length, 1);
   lone.ws.close();
   await once(lone.ws, 'close');
-  assert.deepEqual(await rooms(config.game), []);
+  // A local WebSocket close event does not mean the server's close handler
+  // has run yet (notably on Windows). Check the public API until cleanup is
+  // observable, and still fail if the room remains after the bounded wait.
+  const deadline = Date.now() + 3000;
+  let remaining = await rooms(config.game);
+  while (remaining.length && Date.now() < deadline) {
+    await delay(20);
+    remaining = await rooms(config.game);
+  }
+  assert.deepEqual(remaining, [], 'Disconnected lobby must disappear within 3 seconds');
 });
 
 test('directory handles origins, bad games, methods and serves shared assets', async t => {
