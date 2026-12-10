@@ -43,7 +43,7 @@ function connect(request){
  socket.onerror=()=>status('게임 서버 연결을 확인해주세요.',true);
 }
 function acceptState(){
- if(lastRevision!==state.game?.revision){clearSelection();lastRevision=state.game?.revision;if(state.game?.stage==='pass')selectedClaim=state.game.active.claim;}
+ if(lastRevision!==state.game?.revision){clearSelection();lastRevision=state.game?.revision;}
  $('entry').hidden=true;$('room').hidden=false;$('chat-toggle').hidden=false;
  handleEvent();render();
 }
@@ -78,13 +78,14 @@ function animateCard(from,to){
  card.hidden=false;flight=card.animate([{left:a[0]+'%',top:a[1]+'%',opacity:1},{left:'50%',top:'47%',opacity:1,offset:.45},{left:b[0]+'%',top:b[1]+'%',opacity:0}],{duration:650,easing:'ease-in-out'});
  flight.onfinish=()=>{card.hidden=true;flight=null;};flightTimer=setTimeout(()=>{card.hidden=true;},750);
 }
+function composeStep(){if(!canCompose())return 0;if(state.game.stage==='offer'&&selectedCard===null)return 1;if(selectedTarget===null)return 2;if(selectedClaim===null)return 3;return 4;}
 function canCompose(){return mine()&&['offer','pass'].includes(state.game.stage);}
 function renderSeats(){
  if(!state)return;const wrap=$('seats'),g=state.game,coords=positions();wrap.replaceChildren();
  for(const [i,p]of state.players.entries()){
-  const q=g?.players.find(q=>q.id===p.id),[x,y]=coords.get(p.id),available=canCompose()&&g.targets.includes(p.id),s=el('div','seat'+(p.id===state.you?' self':'')+(g?.turn===p.id&&state.phase==='play'?' active':'')+(!p.connected?' offline':'')+(y<22?' top-seat':'')+(x<25?' left-seat':x>75?' right-seat':'')+(available?' pickable':'')+(selectedTarget===p.id?' picked':''));
+  const q=g?.players.find(q=>q.id===p.id),[x,y]=coords.get(p.id),available=composeStep()===2&&g.targets.includes(p.id),s=el('div','seat'+(p.id===state.you?' self':'')+(g?.turn===p.id&&state.phase==='play'?' active':'')+(!p.connected?' offline':'')+(y<22?' top-seat':'')+(x<25?' left-seat':x>75?' right-seat':'')+(available?' pickable':'')+(selectedTarget===p.id?' picked':''));
   s.style.setProperty('--x',x+'%');s.style.setProperty('--y',y+'%');s.style.setProperty('--seat-color',C.COLORS[i]);s.dataset.player=p.id;
-  if(available){const b=el('button','seat-target');b.type='button';b.setAttribute('aria-label',p.name+'에게 카드 건네기 선택');b.onclick=()=>{selectedTarget=p.id;render();};s.append(b);}
+  if(available){const b=el('button','seat-target');b.type='button';b.setAttribute('aria-label',p.name+'에게 카드 건네기 선택');b.onclick=()=>{selectedTarget=p.id;selectedClaim=null;render();};s.append(b);}
   const body=el('div','seat-body'),avatar=el('div','avatar',AVATARS[i]),info=el('div','seat-info');avatar.setAttribute('aria-hidden','true');info.append(el('strong','seat-name',p.name+(p.id===state.you&&p.name!=='나'?' · 나':'')),el('span','seat-meta',state.phase==='lobby'?(p.ready?'✓ 준비 완료':'준비 중'):!p.connected?'재접속 대기':q?'손패 '+q.handCount+'장'+(p.auto?' · AI':''):''));body.append(avatar,info);s.append(body);
   if(q){const fan=el('div','held-cards');fan.setAttribute('aria-hidden','true');for(let j=0;j<Math.min(q.handCount,7);j++)fan.append(el('i'));s.append(fan);const pile=el('div','collection');for(const [t,n]of q.pile.entries())if(n){const c=el('span','pile-chip'+(n>=g.limit-1?' danger':''));c.style.setProperty('--animal',C.TYPES[t].color);c.append(el('span','',C.TYPES[t].icon),el('b','',n));c.title=C.TYPES[t].name+' '+n+'장'+(n>=g.limit-1?' · 위험!':'');c.setAttribute('aria-label',c.title);pile.append(c);}s.append(pile);}
   const bubble=bubbles.get(p.id);if(bubble)s.append(el('div','bubble'+(bubble.kind==='claim'?' claim-bubble':''),bubble.text));wrap.append(s);
@@ -98,29 +99,51 @@ function renderCenter(){
  }
  card.append(el('span','','?'));
  if(g.active){const a=g.active;$('center-caption').textContent=name(a.from)+' → '+name(a.to);$('center-message').textContent='“이건 '+C.TYPES[a.claim].name+'야!”';$('center-detail').textContent=g.stage==='pass'?name(g.turn)+'님이 몰래 확인하고 있어요':name(g.turn)+'님, 믿을까요?';$('chain').textContent='확인한 사람 '+a.seen.length+'명 · 남은 전달 상대 '+g.targets.length+'명';}
- else{$('center-message').textContent=name(g.turn)+'님이 카드를 고르고 있어요';$('center-detail').textContent='진실이어도, 거짓말이어도 괜찮아요.';}
+ else{$('center-message').textContent=g.turn===state.you?'내 차례예요':name(g.turn)+'님이 카드를 고르고 있어요';$('center-detail').textContent=g.turn===state.you?'아래 안내를 따라 카드를 보내보세요 ↓':'친구가 누구에게 보낼지 지켜보세요.';}
 }
 function renderHand(){
- const g=state.game,hand=$('hand'),can=mine()&&g.stage==='offer';hand.replaceChildren();
- for(const c of (g?.hand||[]).slice().sort((a,b)=>a.type-b.type||a.id-b.id)){
-  const t=C.TYPES[c.type],b=el('button','critter-card'+(selectedCard===c.id?' selected':''));b.type='button';b.style.setProperty('--animal',t.color);b.append(el('span','animal-icon',t.icon),el('strong','',t.name),el('small','','✦'));b.disabled=!can;b.setAttribute('aria-label',t.name+' 카드 선택');b.setAttribute('aria-pressed',String(selectedCard===c.id));b.onclick=()=>{selectedCard=selectedCard===c.id?null:c.id;render();};hand.append(b);
+ const g=state.game,hand=$('hand'),can=composeStep()===1;hand.replaceChildren();
+ // One choice per creature keeps duplicate cards from becoming a horizontal wall.
+ for(const [type,t]of C.TYPES.entries()){
+  const cards=g?.hand.filter(c=>c.type===type)||[];if(!cards.length)continue;
+  const c=cards[0],b=el('button','critter-card'+(cards.some(c=>c.id===selectedCard)?' selected':''));b.type='button';b.style.setProperty('--animal',t.color);b.append(el('span','animal-icon',t.icon),el('strong','',t.name),el('small','',cards.length+'장'));b.disabled=!can;b.setAttribute('aria-label',t.name+' '+cards.length+'장 중 한 장 선택');b.setAttribute('aria-pressed',String(cards.some(c=>c.id===selectedCard)));b.onclick=()=>{if(!can)return;selectedCard=c.id;selectedTarget=null;selectedClaim=null;render();};hand.append(b);
  }
- if(g&&!g.hand.length)hand.append(el('p','','손패가 없어요. 새 카드를 내야 하는 차례가 오면 패배해요.'));
- $('hand-panel').hidden=!g;$('hand-count').textContent=g?'내 손패 '+g.hand.length+'장':'';
- const chosen=g?.hand.find(c=>c.id===selectedCard);$('selected-label').textContent=chosen?C.TYPES[chosen.type].name+' 선택됨':'';
+ const show=!!g&&(can||(!mine()&&state.phase==='play'&&g.stage!=='reveal'));
+ $('hand-panel').hidden=!show;$('hand-title').textContent=can?'보낼 카드 한 장을 누르세요':'내 카드 · 나에게만 보여요';$('hand-count').textContent=g?'남은 손패 '+g.hand.length+'장':'';
+ $('selected-label').textContent=can?'같은 동물은 한 칸에 모았어요':'';
+ if(g&&!g.hand.length)hand.append(el('p','','내 카드가 없어요. 새 카드를 내야 할 때가 오면 패배해요.'));
 }
 function renderActions(){
- const g=state.game,active=mine(),compose=active&&['offer','pass'].includes(g.stage);
- $('compose').hidden=!compose;$('response-actions').hidden=!(active&&g.stage==='respond');$('private-peek').hidden=!(active&&g.stage==='pass');
- $('action-title').textContent=busy?'카드를 전달하고 있어요…':state.phase==='lobby'?'준비되면 테이블을 시작해요':state.phase==='finished'?'한 판 끝! 다시 모일까요?':g.stage==='reveal'?'카드를 공개합니다':!active?'친구의 선택을 기다려요':g.stage==='offer'?'손패 한 장을 골라주세요':g.stage==='pass'?'확인했으니 다른 친구에게 넘겨주세요':'이 주장이 진짜일까요?';
- $('action-hint').textContent=state.phase==='lobby'?'모두 준비한 뒤 방장이 시작할 수 있어요.':state.phase==='finished'?'같은 동물이 쌓이기 전에 의심해보세요.':busy?'잠시만 기다려주세요.':!active?'공개 카드와 말풍선을 보며 다음 수를 생각해보세요.':g.stage==='offer'?'카드 → 주장할 동물 → 상대를 고르고 건네기. 실제 동물과 다르게 말해도 돼요.':g.stage==='pass'?'이제 진위 판단은 할 수 없어요. 아직 확인하지 않은 사람에게 넘겨주세요.':'주장을 맞히면 건넨 사람이, 틀리면 내가 카드를 받아요.';
- for(const id of ['believe','doubt'])$(id).disabled=!active;$('peek').disabled=!active||!g?.targets.length||state.players.length===2;$('peek').title=g?.targets.length?'확인하면 반드시 다른 사람에게 넘겨야 해요':'더 넘길 상대가 없어요';
- $('private-peek').replaceChildren();if(active&&g.stage==='pass'){const t=C.TYPES[g.active.knownType];$('private-peek').append(el('span','',t.icon),document.createTextNode('실제 카드는 '+t.name+' · 나에게만 보여요'));}
- $('claims').replaceChildren();$('targets').replaceChildren();if(compose){
-  for(const [i,t]of C.TYPES.entries()){const b=el('button',selectedClaim===i?'selected':'');b.type='button';b.append(el('span','',t.icon),document.createTextNode(t.name));b.setAttribute('aria-pressed',String(selectedClaim===i));b.onclick=()=>{selectedClaim=i;render();};$('claims').append(b);}
-  for(const id of g.targets){const i=state.players.findIndex(p=>p.id===id),b=el('button',selectedTarget===id?'selected':'',AVATARS[i]+' '+name(id));b.type='button';b.style.setProperty('--seat-color',C.COLORS[i]);b.setAttribute('aria-pressed',String(selectedTarget===id));b.onclick=()=>{selectedTarget=id;render();};$('targets').append(b);}
+ const g=state.game,active=mine(),step=composeStep(),compose=step>0,passing=g?.stage==='pass';
+ $('compose').hidden=!compose;$('steps').hidden=!compose;$('step-card').hidden=passing;
+ for(const [id,n]of [['step-card',1],['step-target',2],['step-claim',3]]){
+  const b=$(id);b.classList.toggle('current',step===n||(n===3&&step===4));b.classList.toggle('complete',step>n);b.disabled=!compose||n===2&&!passing&&selectedCard===null||n===3&&selectedTarget===null;b.setAttribute('aria-current',step===n?'step':'false');
  }
- $('submit').disabled=!compose||selectedClaim===null||!g.targets.includes(selectedTarget)||(g.stage==='offer'&&!g.hand.some(c=>c.id===selectedCard));$('submit').textContent=g?.stage==='pass'?'이 주장으로 넘기기 ↗':'카드 건네기 ↗';
+ $('step-target').textContent=passing?'1. 넘길 상대':'2. 상대 고르기';$('step-claim').textContent=passing?'2. 말할 동물':'3. 말할 동물 고르기';
+ const titles={1:'① 아래에서 보낼 카드 한 장을 누르세요',2:passing?'① 카드를 넘길 친구를 고르세요':'② 카드를 받을 친구를 고르세요',3:passing?'② 어떤 동물이라고 말할까요?':'③ 어떤 동물이라고 말할까요?',4:'선택 완료! 아래 내용을 확인하고 보내세요'};
+ $('action-title').textContent=busy?'카드를 보내고 있어요…':state.phase==='lobby'?'준비 버튼을 누르면 시작할 수 있어요':state.phase==='finished'?'한 판 끝! 다시 모일까요?':g.stage==='reveal'?'누가 카드를 받을까요?':!active?'지금은 '+name(g.turn)+'님의 차례예요':compose?titles[step]:'상대가 말한 동물이 맞는지 골라주세요';
+ $('action-hint').textContent=state.phase==='lobby'?'모두 준비한 뒤 방장이 시작해요.':state.phase==='finished'?'같은 동물을 모으면 불리해요. 다음에는 잘 넘겨보세요.':busy?'같은 버튼을 다시 누르지 않아도 돼요.':g.stage==='reveal'?name(g.lastReveal.owner)+'님이 카드를 받았어요. 받은 사람이 다음 카드를 내요.':!active?'지금은 누르지 않아도 돼요. 공개 카드와 친구의 말을 살펴보세요.':step===1?'이 카드를 상대에게 보내게 돼요. 아직 상대에게 그림은 보이지 않아요.':step===2?'선택한 친구가 내 말을 믿을지 판단하게 돼요.':step===3?'진짜 그림대로 말해도 되고, 다른 동물이라고 속여도 돼요.':step===4?'위의 단계 버튼을 누르면 선택을 바꿀 수 있어요.':'상대는 진짜를 말했을 수도, 거짓말을 했을 수도 있어요.';
+ const respond=active&&g.stage==='respond';$('response-actions').hidden=!respond;
+ const claim=g?.active?C.TYPES[g.active.claim]:null;
+ $('response-question').textContent=respond?name(g.active.from)+'님이 “'+claim.name+'”라고 했어요.':'';
+ $('believe-label').textContent=claim?claim.icon+' '+claim.name+' 맞아요':'그 동물이 맞아요';$('doubt-label').textContent=claim?'다른 동물이에요':'그 동물이 아니에요';
+ for(const id of ['believe','doubt'])$(id).disabled=!respond;
+ const passAllowed=respond&&g.targets.length>0&&state.players.length>2;$('peek').disabled=!passAllowed;
+ $('peek-reason').textContent=respond&&!passAllowed?(state.players.length===2?'2인전에서는 넘길 수 없어요. 위의 두 가지 중 골라주세요.':'다른 친구들은 이미 이 카드를 봤어요. 위의 두 가지 중 골라주세요.'):'';
+ $('private-peek').hidden=!(active&&passing);$('private-peek').replaceChildren();
+ if(active&&passing){const t=C.TYPES[g.active.knownType];$('private-peek').append(el('span','',t.icon),document.createTextNode('실제 그림: '+t.name+' · 나만 확인했어요. 이제 다른 친구에게 넘겨주세요.'));}
+ $('target-step').hidden=step!==2;$('claim-step').hidden=step!==3;$('send-review').hidden=step!==4;
+ $('claims').replaceChildren();$('targets').replaceChildren();
+ const actual=passing?g?.active?.knownType:g?.hand.find(c=>c.id===selectedCard)?.type;
+ if(step===2)for(const id of g.targets){const i=state.players.findIndex(p=>p.id===id),b=el('button','',AVATARS[i]+' '+name(id));b.type='button';b.style.setProperty('--seat-color',C.COLORS[i]);b.onclick=()=>{selectedTarget=id;selectedClaim=null;render();};$('targets').append(b);}
+ if(step===3){$('claim-help').textContent='실제 그림은 '+C.TYPES[actual].name+'예요. '+name(selectedTarget)+'님에게 할 말을 골라주세요.';
+  for(const [i,t]of C.TYPES.entries()){const b=el('button','');b.type='button';b.append(el('span','',t.icon),el('strong','',t.name),el('small','',i===actual?'진짜로 말하기':'다른 동물로 속이기'));b.onclick=()=>{selectedClaim=i;render();};$('claims').append(b);}
+ }
+ $('review-actual').textContent=step===4?'나만 아는 실제 카드: '+C.TYPES[actual].icon+' '+C.TYPES[actual].name:'';
+ $('review-speech').textContent=step===4?name(selectedTarget)+'님, “이건 '+C.TYPES[selectedClaim].name+'야!”':'';
+ $('review-explanation').textContent=step===4?(actual===selectedClaim?'진짜대로 말하는 거예요. 상대가 “다른 동물”이라고 하면 상대가 받아요.':'거짓말하는 거예요. 상대가 내 말을 믿으면 상대가 받아요.'):'';
+ $('submit').disabled=!compose||step!==4;$('submit').textContent=step===4?name(selectedTarget)+'님에게 카드 보내기 →':'카드 보내기 →';
+ $('goal-text').textContent='같은 동물을 '+(g?.limit|| (state.players.length===2?5:4))+'장 받으면 패배해요.';
 }
 function render(){
  if(!state)return;const practice=mode==='practice',host=state.host===state.you,g=state.game,me=state.players.find(p=>p.id===state.you);
@@ -143,7 +166,8 @@ function sendChat(text){if(!state||chatPending)return;if(Array.from(text).length
 }
 $('create').onclick=()=>{resetUI();clearStored();connect({type:'create',name:$('name').value});};$('join').onclick=()=>{resetUI();clearStored();connect({type:'join',name:$('name').value,code:$('code').value.trim()});};$('practice').onclick=practice;
 $('restart').onclick=()=>{if(state.phase==='play'&&!confirm('현재 연습을 끝내고 새로 시작할까요?'))return;practice();};$('ready').onclick=()=>send({type:'ready',ready:!state.players.find(p=>p.id===state.you)?.ready});$('start').onclick=()=>send({type:'start'});$('rematch').onclick=()=>{clearSelection();lastEvent=null;send({type:'rematch'});};
-$('submit').onclick=()=>act(state.game.stage==='pass'?'pass':'offer',{card:selectedCard,claim:selectedClaim,target:selectedTarget});$('believe').onclick=()=>act('answer',{believe:true});$('doubt').onclick=()=>act('answer',{believe:false});$('peek').onclick=()=>act('peek');
+$('step-card').onclick=()=>{if(!canCompose()||state.game.stage==='pass')return;clearSelection();render();};$('step-target').onclick=()=>{if(!canCompose()||(state.game.stage==='offer'&&selectedCard===null))return;selectedTarget=null;selectedClaim=null;render();};$('step-claim').onclick=()=>{if(!canCompose()||selectedTarget===null)return;selectedClaim=null;render();};
+$('submit').onclick=()=>{if(composeStep()!==4)return;act(state.game.stage==='pass'?'pass':'offer',{card:selectedCard,claim:selectedClaim,target:selectedTarget});};$('believe').onclick=()=>act('answer',{believe:true});$('doubt').onclick=()=>act('answer',{believe:false});$('peek').onclick=()=>act('peek');
 $('leave').onclick=()=>{if(state.phase==='play'&&!confirm(mode==='practice'?'연습을 끝낼까요?':'나가면 AI가 대신 진행합니다. 나갈까요?'))return;if(mode==='practice'||!connected)exit();else send({type:'leave'});};$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(state.code);status('초대 코드를 복사했습니다.');}catch{status('초대 코드: '+state.code);}};
 $('chat-input').oninput=updateChatInput;$('chat-input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();sendChat($('chat-input').value);}};$('chat-form').onsubmit=e=>{e.preventDefault();sendChat($('chat-input').value);};for(const b of $('quick-chat').children)b.onclick=()=>sendChat(b.textContent);
 $('chat-toggle').onclick=()=>{chatOpen=true;$('chat-panel').classList.add('open');unread=0;$('unread').textContent='0';renderChat(true);};$('chat-close').onclick=()=>{chatOpen=false;$('chat-panel').classList.remove('open');};

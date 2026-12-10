@@ -17,11 +17,11 @@ with sync_playwright() as pw:
     page.goto(base+'/roach-game.html')
     page.locator('#practice').click()
     assert page.locator('.seat').count()==4
-    assert page.locator('.critter-card').count()==16
+    assert 1 <= page.locator('.critter-card').count() <= 8
     assert page.locator('#submit').is_disabled()
     page.locator('.critter-card').first.click()
-    page.locator('#claims button').first.click()
     page.locator('#targets button').first.click()
+    page.locator('#claims button').first.click()
     assert page.locator('#submit').is_enabled()
     page.screenshot(path=str(out/'desktop-offer.png'),full_page=True)
     page.locator('#submit').click()
@@ -35,6 +35,7 @@ with sync_playwright() as pw:
     assert page.locator('#response-actions').is_hidden()
     assert page.locator('#targets button').count()==2
     page.locator('#targets button').first.click()
+    page.locator('#claims button').first.click()
     page.locator('#submit').click()
     page.evaluate('clearTimeout(aiTimer)')
     assert page.locator('#private-peek').is_hidden()
