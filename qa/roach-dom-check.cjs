@@ -1,0 +1,27 @@
+// Optional: ROACH_DOM_MODULE=/path/to/linkedom node qa/roach-dom-check.cjs
+'use strict';
+const {parseHTML}=require(process.env.ROACH_DOM_MODULE||'linkedom'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..'),{document}=parseHTML(fs.readFileSync(path.join(root,'frontend/roach-game.html'),'utf8'));
+const timers=new Map(),sent=[];let seq=0;
+const ctx=vm.createContext({document,window:{innerWidth:390},RoachCore:require('../frontend/roach-core.js'),sessionStorage:{getItem:()=>null,removeItem(){}},setInterval(){},setTimeout(fn){timers.set(++seq,fn);return seq;},clearTimeout(id){timers.delete(id);},confirm:()=>true,Date,console,sent});
+const run=s=>vm.runInContext(s,ctx),$=id=>document.getElementById(id);
+for(const n of document.querySelectorAll('select')){let value=n.querySelector('option')?.value;Object.defineProperty(n,'value',{get:()=>value,set:v=>{value=v;}});}
+run(fs.readFileSync(path.join(root,'frontend/roach-game.js'),'utf8'));
+$('practice-count').value='4';$('practice').onclick();assert.equal($('room').hidden,false);assert.equal(document.querySelectorAll('.seat').length,4);assert.equal(document.querySelectorAll('.critter-card').length,16);assert.equal($('submit').disabled,true);
+$('hand').children[0].onclick();$('claims').children[0].onclick();$('targets').children[0].onclick();assert.equal($('submit').disabled,false);$('submit').onclick();assert.equal(run('localGame.stage'),'respond');assert.equal($('compose').hidden,true);assert.ok(document.querySelector('.claim-bubble'));
+run("clearTimeout(aiTimer);localGame=C.create(state.players);localGame.turn=state.players[1].id;let first=localGame.players[1].hand[0];C.act(localGame,localGame.turn,{type:'offer',card:first.id,target:state.you,claim:first.type,revision:0});lastRevision=-1;state.game=C.view(localGame,state.you);acceptState()");
+assert.equal($('response-actions').hidden,false);assert.equal($('private-peek').hidden,true);$('peek').onclick();assert.equal(run('localGame.stage'),'pass');assert.equal($('response-actions').hidden,true);assert.equal($('private-peek').hidden,false);assert.equal($('targets').children.length,2);
+$('targets').children[0].onclick();$('submit').onclick();assert.equal($('private-peek').hidden,true);assert.equal(run('localGame.stage'),'respond');
+// Make me answer, reveal the actual card, then transition to the next turn.
+run("clearTimeout(aiTimer);localGame=C.create(state.players);localGame.turn=state.players[1].id;first=localGame.players[1].hand[0];C.act(localGame,localGame.turn,{type:'offer',card:first.id,target:state.you,claim:first.type,revision:0});lastRevision=-1;state.game=C.view(localGame,state.you);acceptState()");$('believe').onclick();assert.equal(run('localGame.stage'),'reveal');assert.ok($('center-message').textContent.includes('성공'));assert.ok($('table-card').textContent.includes(run('C.TYPES[first.type].name')));run('clearTimeout(aiTimer);C.advance(localGame);syncLocal()');assert.equal(run('localGame.stage'),'offer');
+// Never inject chat strings into HTML, and reject a 2001st Unicode character.
+$('chat-input').value='😀'.repeat(2000);$('chat-input').oninput();assert.equal($('chat-send').disabled,false);assert.equal($('chat-count').textContent,'2,000 / 2,000');$('chat-input').value+='😀';$('chat-input').oninput();assert.equal($('chat-send').disabled,true);
+let prevented=false;$('chat-input').onkeydown({key:'Enter',isComposing:true,preventDefault(){prevented=true;}});assert.equal(prevented,false);
+$('chat-input').value='<img src=x onerror=alert(1)>';$('chat-form').onsubmit({preventDefault(){}});assert.equal($('chat-log').querySelectorAll('img').length,0);assert.ok($('chat-log').textContent.includes('<img'));assert.ok(document.querySelector('.seat.self .bubble').textContent.includes('<img'));
+run("receiveChat({id:999,sender:'ai1',name:'AI',text:'안녕'})");assert.equal($('unread').textContent,'1');$('chat-toggle').onclick();assert.ok($('chat-panel').classList.contains('open'));assert.equal($('unread').textContent,'0');$('chat-close').onclick();assert.ok(!$('chat-panel').classList.contains('open'));
+// All seat counts, fixed self at bottom and actual seat target buttons.
+for(const n of [2,4,6]){$('practice-count').value=String(n);$('practice').onclick();assert.equal(document.querySelectorAll('.seat').length,n);assert.equal(run('positions().get(state.you)[1]'),87);assert.equal(document.querySelectorAll('.seat-target').length,n-1);document.querySelector('.seat-target').onclick();assert.notEqual(run('selectedTarget'),null);}
+// Simulate a live response to verify busy lock, ready lobby and rematch render.
+run("mode='online';connected=true;ws={readyState:1,send:m=>sent.push(JSON.parse(m)),close(){}};render()");$('hand').children[0].onclick();$('claims').children[0].onclick();$('targets').children[0].onclick();$('submit').onclick();assert.equal(sent.at(-1).type,'offer');assert.equal(run('busy'),true);const count=sent.length;$('submit').onclick();assert.equal(sent.length,count);
+run("busy=false;state.phase='lobby';state.game=null;state.players.forEach(p=>p.ready=false);render()");assert.equal($('start').disabled,true);assert.equal($('hand-panel').hidden,true);assert.equal($('compose').hidden,true);
+console.log('DOM checks passed: 2/4/6 seats, direct seat target, hidden hand UI, offer, peek commitment, pass, answer/reveal, duplicate input, lobby, chat Unicode/IME/XSS and mobile drawer');

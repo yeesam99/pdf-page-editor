@@ -12,14 +12,14 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const manager=new Rooms({now:()=>base+performance.now(),...roomOptions});
  const mazeManager=new MazeRooms({now:()=>base+performance.now(),...roomOptions});
  const blockManager=manager;
- const assets=new Set(['yut-game.html','yut-game.css','yut-game.js','yut-core.js','gomoku-game.html','gomoku-game.css','gomoku-game.js','gomoku-core.js','penguin-core.js','penguin-game.js','penguin-game.html','penguin-game.css','water-motion.js','water-game.html','water-game.js','code-game.html','code-game.js','puyo-game.html','puyo-game.css','puyo-game.js','puyo-core.js','arcade.html','block-online.html','block-online.css','block-online.js','block-online-config.js','block-online-engine.js','block-battle-core.js','block-game-core.js','block-game.html','block-game.css','block-game.js']);
+ const assets=new Set(['roach-game.html','roach-game.css','roach-game.js','roach-core.js','yut-game.html','yut-game.css','yut-game.js','yut-core.js','gomoku-game.html','gomoku-game.css','gomoku-game.js','gomoku-core.js','penguin-core.js','penguin-game.js','penguin-game.html','penguin-game.css','water-motion.js','water-game.html','water-game.js','code-game.html','code-game.js','puyo-game.html','puyo-game.css','puyo-game.js','puyo-core.js','arcade.html','block-online.html','block-online.css','block-online.js','block-online-config.js','block-online-engine.js','block-battle-core.js','block-game-core.js','block-game.html','block-game.css','block-game.js']);
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
  for(const file of ['maze-online.html','maze-online.css','maze-online.js','room-directory.js','room-directory.css'])assets.add(file);
  for(const file of ['dalmuti-game.html','dalmuti-game.css','dalmuti-game.js','dalmuti-core.js'])assets.add(file);
  const server=http.createServer((req,res)=>{let url;try{url=new URL(req.url,'http://localhost');}catch{res.writeHead(400).end();return;}
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Cache-Control','no-store');
    if(url.pathname==='/rooms'){serveRoomDirectory(req,res,url,roomGames,allowedOrigins);return;}
-   if(url.pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,puyoProtocol:1,protocol:2,modes:['score','battle','team'],games:['block','maze','puyo','code','water','penguin','dalmuti','gomoku','yut'],mazeVersion:3,dalmutiVersion:1}));return;}
+   if(url.pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,puyoProtocol:1,protocol:2,modes:['score','battle','team'],games:['block','maze','puyo','code','water','penguin','dalmuti','gomoku','yut','roach'],mazeVersion:3,dalmutiVersion:1}));return;}
    const file=url.pathname==='/'?'block-online.html':url.pathname.slice(1);if(!assets.has(file)||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end('Not found');return;}
    fs.readFile(path.join(__dirname,'../frontend',file),(err,data)=>{if(err){res.writeHead(404).end();return;}res.writeHead(200,{'Content-Type':mime[path.extname(file)]});res.end(req.method==='HEAD'?undefined:data);});
  });
@@ -31,7 +31,9 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const dalmutiService=require('./dalmuti-service.cjs').attachDalmuti(server,{allowedOrigins});
  const gomokuService=require('./gomoku-service.cjs').attachGomoku(server,{allowedOrigins});
  const yutService=require('./yut-service.cjs').attachYut(server,{allowedOrigins});
+ const roachService=require('./roach-service.cjs').attachRoach(server,{allowedOrigins});
  const roomGames=new Map([
+   ['roach',{rooms:roachService.rooms,phase:'lobby',maxPlayers:6}],
    ['yut',{rooms:yutService.rooms,phase:'lobby',maxPlayers:4}],
    ['gomoku',{rooms:gomokuService.rooms,phase:'lobby',maxPlayers:2}],
    ['block',{rooms:manager.rooms,phase:'waiting',maxPlayers:4}],
@@ -43,6 +45,7 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
    ['dalmuti',{rooms:dalmutiService.rooms,phase:'lobby',maxPlayers:8}]
  ]);
  server.on('upgrade',(req,socket,head)=>{
+   if(req.url==='/roach-ws')return;
    if(req.url==='/yut-ws')return;
    if(req.url==='/gomoku-ws')return;
    if(req.url==='/dalmuti-ws')return;
@@ -86,8 +89,8 @@ function createServer({roomOptions={},allowedOrigins=process.env.ALLOWED_ORIGINS
  const simulation=setInterval(()=>{manager.tick();mazeManager.tick();},16);
  const stateTimer=setInterval(()=>{for(const r of manager.rooms.values())broadcast(r);for(const r of mazeManager.rooms.values())broadcast(r,mazeManager);},100);
  const heartbeat=setInterval(()=>{for(const ws of wss.clients)ws.checkAlive?.();},10000);
- function close(){yutService.close();gomokuService.close();dalmutiService.close();penguinService.close();waterService.close();codeService.close();puyoService.close();clearInterval(simulation);clearInterval(stateTimer);clearInterval(heartbeat);for(const ws of wss.clients)ws.terminate();wss.close();return new Promise(resolve=>server.close(resolve));}
- return{server,wss,manager,mazeManager,puyoService,dalmutiService,gomokuService,yutService,close};
+ function close(){roachService.close();yutService.close();gomokuService.close();dalmutiService.close();penguinService.close();waterService.close();codeService.close();puyoService.close();clearInterval(simulation);clearInterval(stateTimer);clearInterval(heartbeat);for(const ws of wss.clients)ws.terminate();wss.close();return new Promise(resolve=>server.close(resolve));}
+ return{server,wss,manager,mazeManager,puyoService,dalmutiService,gomokuService,yutService,roachService,close};
 }
 if(require.main===module){const app=createServer();app.server.listen(Number(process.env.PORT)||3001,'0.0.0.0',()=>console.log('Mongle online server listening on '+app.server.address().port));for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>app.close().then(()=>process.exit(0)));}
 module.exports={createServer};
