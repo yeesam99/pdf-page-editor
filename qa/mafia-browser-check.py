@@ -66,8 +66,21 @@ try:
         command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간')
         for p in pages: expect(p.locator('#role-dialog')).not_to_be_visible()
         host.locator('#chat-input').fill('<img src=x onerror=alert(1)>');host.locator('#chat-send').click();expect(pages[5].locator('#chat-log')).to_contain_text('<img');assert pages[5].locator('#chat-log img').count()==0
+        # Consecutive sends must not erase the next draft when acknowledgements arrive.
+        for i in range(12):
+            host.locator('#chat-input').fill('연속 대화 '+str(i));host.locator('#chat-input').press('Enter')
+        host.locator('#chat-input').fill('아직 작성 중인 문장')
+        expect(pages[5].locator('#chat-log')).to_contain_text('연속 대화 11')
+        expect(host.locator('#chat-input')).to_have_value('아직 작성 중인 문장');expect(host.locator('#chat-error')).to_be_empty()
         host.locator('#chat-input').fill('😀'*2001);expect(host.locator('#chat-send')).to_be_disabled();host.locator('#chat-input').fill('')
-        command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 투표 시간');expect(host.locator('#submit')).to_be_disabled()
+        # Any living participant can vote to end; 10 players need six votes.
+        host.locator('#end-phase-vote').click();expect(host.locator('#end-phase-vote')).to_have_attribute('aria-pressed','true')
+        host.locator('#end-phase-vote').click();expect(host.locator('#end-phase-vote')).to_have_attribute('aria-pressed','false')
+        for p in pages[1:6]:
+            p.locator('#end-phase-vote').click();expect(p.locator('#end-phase-vote')).to_have_attribute('aria-pressed','true')
+        expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간');expect(host.locator('#end-vote-count')).to_have_text('5명 동의 / 6명 필요')
+        host.locator('#end-phase-vote').click();expect(host.locator('#phase-title')).to_have_text('낮 · 투표 시간');expect(host.locator('#submit')).to_be_disabled()
+        expect(host.locator('#end-vote-count')).to_have_text('0명 동의 / 6명 필요')
         host.locator('#targets button').filter(has_text='친구3').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 친구3')
         host.locator('#targets button').filter(has_text='기권').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권')
         # Reload must restore this seat and private choice, not create a new participant.
@@ -80,15 +93,23 @@ try:
         pages[3].locator('#targets button').filter(has_text='친구4').click();pages[3].locator('#submit').click()
         host.screenshot(path=str(out/'desktop-night.png'),full_page=True)
         host.set_viewport_size({'width':390,'height':844});host.screenshot(path=str(out/'mobile-night.png'),full_page=True)
-        expect(host.locator('#chat-panel')).to_be_hidden();host.locator('#chat-toggle').click();expect(host.locator('#chat-panel')).to_be_visible();host.screenshot(path=str(out/'mobile-chat.png'));host.locator('#chat-close').click();expect(host.locator('#chat-panel')).to_be_hidden()
+        expect(host.locator('#chat-panel')).to_be_hidden();host.locator('#chat-toggle').click();expect(host.locator('#chat-panel')).to_be_visible();host.screenshot(path=str(out/'mobile-chat.png'))
+        expect(host.locator('#chat-phase')).to_have_text('밤 · 비밀의 시간');expect(host.locator('#chat-timer')).not_to_be_empty()
+        host.set_viewport_size({'width':390,'height':420})
+        expect(host.locator('#chat-input')).to_be_in_viewport();expect(host.locator('#chat-send')).to_be_in_viewport()
+        host.screenshot(path=str(out/'mobile-chat-keyboard.png'))
+        host.locator('#chat-action').click();expect(host.locator('#chat-panel')).to_be_hidden();expect(host.locator('#action-panel')).to_be_in_viewport()
+        host.set_viewport_size({'width':390,'height':844});host.locator('#village-jump').click()
         assert host.evaluate('document.documentElement.scrollWidth <= innerWidth')
         boxes=host.locator('.seat').evaluate_all('(els)=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})')
         assert all(b['x']>=0 and b['x']+b['w']<=390 for b in boxes),boxes
         for i,a in enumerate(boxes):
             for b in boxes[i+1:]: assert not (a['x']<b['x']+b['w'] and a['x']+a['w']>b['x'] and a['y']<b['y']+b['h'] and a['y']+a['h']>b['y']), (a,b)
-        host.set_viewport_size({'width':320,'height':700});assert host.evaluate('document.documentElement.scrollWidth <= innerWidth');host.set_viewport_size({'width':390,'height':844})
+        host.set_viewport_size({'width':320,'height':700});assert host.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        host.locator('#chat-toggle').click();expect(host.locator('#chat-input')).to_be_in_viewport();expect(host.locator('#chat-send')).to_be_in_viewport();host.locator('#chat-close').click()
+        host.set_viewport_size({'width':390,'height':844})
         command('advance');expect(host.locator('#phase-title')).to_have_text('새 아침');expect(pages[2].locator('#reports')).to_contain_text('친구1: 마피아입니다.')
-        expect(pages[5].locator('#chat-title')).to_have_text('유령 대화');pages[5].locator('#chat-input').fill('유령의 비밀');pages[5].locator('#chat-send').click();expect(host.locator('#chat-log')).not_to_contain_text('유령의 비밀')
+        expect(pages[5].locator('#end-phase-vote')).to_be_disabled();expect(pages[5].locator('#chat-title')).to_have_text('유령 대화');pages[5].locator('#chat-input').fill('유령의 비밀');pages[5].locator('#chat-send').click();expect(host.locator('#chat-log')).not_to_contain_text('유령의 비밀')
         # Ordinary transport loss resumes automatically with the same seat.
         command('disconnect',index=3);expect(pages[3].locator('#status')).to_contain_text('연결 복구 중',timeout=4000);expect(pages[3].locator('#status')).to_contain_text('연결됐어요',timeout=8000)
         assert not errors,errors
