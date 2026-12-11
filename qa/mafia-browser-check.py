@@ -38,6 +38,10 @@ try:
         expect(host.locator('.seat')).to_have_count(10)
         expect(pages[1].locator('#soldier')).to_be_disabled()
         host.locator('#soldier').check();expect(host.locator('#composition')).to_contain_text('군인 1');expect(host.locator('#composition')).to_contain_text('시민 5')
+        expect(pages[1].locator('#day-untimed')).to_be_disabled()
+        pages[1].locator('#ready').click();expect(pages[1].locator('#ready')).to_contain_text('준비 완료')
+        host.locator('#day-untimed').check();expect(pages[1].locator('#day-untimed')).to_be_checked();expect(pages[1].locator('#ready')).to_have_text('준비하기')
+        expect(host.locator('#room-mode')).to_have_text('낮 무제한 · 과반수 진행')
         host.screenshot(path=str(out/'desktop-lobby.png'),full_page=True)
         for p in pages: p.locator('#ready').click()
         expect(host.locator('#start')).to_be_enabled();host.locator('#start').click();expect(host.locator('#phase-title')).to_have_text('비밀 직업 확인')
@@ -65,6 +69,7 @@ try:
 
         command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간')
         for p in pages: expect(p.locator('#role-dialog')).not_to_be_visible()
+        expect(host.locator('#timer')).to_have_text('무제한');expect(mobile.locator('#mobile-timer')).to_have_text('∞');expect(host.locator('#action-hint')).to_contain_text('시간 제한 없이')
         host.locator('#chat-input').fill('<img src=x onerror=alert(1)>');host.locator('#chat-send').click();expect(pages[5].locator('#chat-log')).to_contain_text('<img');assert pages[5].locator('#chat-log img').count()==0
         # Consecutive sends must not erase the next draft when acknowledgements arrive.
         for i in range(12):
@@ -80,11 +85,11 @@ try:
             p.locator('#end-phase-vote').click();expect(p.locator('#end-phase-vote')).to_have_attribute('aria-pressed','true')
         expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간');expect(host.locator('#end-vote-count')).to_have_text('5명 동의 / 6명 필요')
         host.locator('#end-phase-vote').click();expect(host.locator('#phase-title')).to_have_text('낮 · 투표 시간');expect(host.locator('#submit')).to_be_disabled()
-        expect(host.locator('#end-vote-count')).to_have_text('0명 동의 / 6명 필요')
+        expect(host.locator('#end-vote-count')).to_have_text('0명 동의 / 6명 필요');expect(host.locator('#timer')).to_have_text('무제한');expect(host.locator('#end-vote-rule')).to_contain_text('낮 시간 무제한')
         host.locator('#targets button').filter(has_text='친구3').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 친구3')
         host.locator('#targets button').filter(has_text='기권').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권')
         # Reload must restore this seat and private choice, not create a new participant.
-        host.reload();expect(host.locator('#room')).to_be_visible();expect(host.locator('.seat')).to_have_count(10);expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권')
+        host.reload();expect(host.locator('#room')).to_be_visible();expect(host.locator('.seat')).to_have_count(10);expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권');expect(host.locator('#timer')).to_have_text('무제한')
         command('advance');expect(host.locator('#phase-title')).to_have_text('투표 결과');command('advance');expect(host.locator('#phase-title')).to_have_text('밤 · 비밀의 시간')
         expect(pages[5].locator('#chat-input')).to_be_disabled();expect(pages[2].locator('#chat-input')).to_be_disabled()
         host.locator('#chat-input').fill('오늘 밤은 친구6');host.locator('#chat-send').click();expect(pages[1].locator('#chat-log')).to_contain_text('오늘 밤은 친구6');expect(pages[5].locator('#chat-log')).not_to_contain_text('오늘 밤은 친구6')
