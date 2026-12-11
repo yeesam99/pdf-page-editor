@@ -9,7 +9,7 @@ const {createServer}=require('./game-server/server.cjs');
 const app=createServer();app.server.listen(0,'127.0.0.1',()=>console.log(JSON.stringify({port:app.server.address().port})));
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
  const m=JSON.parse(line),r=[...app.mafiaService.rooms.values()][0];
- if(m.cmd==='roles'){const roles=['mafia','mafia','police','doctor','soldier','citizen','citizen','citizen','citizen','citizen'];r.game.players.forEach((p,i)=>{p.role=roles[i];p.shield=i===4;});for(const p of r.players)p.ws?.send(JSON.stringify(app.mafiaService.view(r,p)));}
+ if(m.cmd==='roles'){r.game.deadline=Date.now()+60000;const roles=['mafia','mafia','police','doctor','soldier','citizen','citizen','citizen','citizen','citizen'];r.game.players.forEach((p,i)=>{p.role=roles[i];p.shield=i===4;});for(const p of r.players)p.ws?.send(JSON.stringify(app.mafiaService.view(r,p)));}
  if(m.cmd==='advance')r.game.deadline=Date.now()-1;
  if(m.cmd==='disconnect')r.players[m.index].ws.close();
 });
@@ -41,9 +41,30 @@ try:
         host.screenshot(path=str(out/'desktop-lobby.png'),full_page=True)
         for p in pages: p.locator('#ready').click()
         expect(host.locator('#start')).to_be_enabled();host.locator('#start').click();expect(host.locator('#phase-title')).to_have_text('비밀 직업 확인')
-        command('roles');host.locator('#reveal-role').click();expect(host.locator('#role-detail')).to_contain_text('마피아')
-        host.locator('#reveal-role').click();expect(host.locator('#role-detail')).to_be_hidden()
+        command('roles');expect(host.locator('#role-dialog')).to_be_visible()
+        expect(host.locator('#role-card-front')).to_have_attribute('aria-hidden','true')
+        host.screenshot(path=str(out/'role-back.png'))
+        for i,role in [(0,'마피아'),(2,'경찰'),(3,'의사'),(4,'군인'),(5,'시민')]:
+            p=pages[i];p.locator('#role-flip').click();expect(p.locator('#role-card-name')).to_have_text(role)
+            expect(p.locator('#role-card-front')).to_have_attribute('aria-hidden','false')
+        # A fresh private state must not turn an already revealed card over again.
+        command('roles');expect(host.locator('#role-card')).to_have_class('role-card is-revealed')
+        host.screenshot(path=str(out/'role-mafia-desktop.png'))
+        host.locator('#role-confirm').click();expect(host.locator('#role-dialog')).not_to_be_visible()
+        host.locator('#reveal-role').click();expect(host.locator('#role-card-front')).to_have_attribute('aria-hidden','true')
+        host.keyboard.press('Enter');expect(host.locator('#role-card-name')).to_have_text('마피아')
+        host.keyboard.press('Escape');expect(host.locator('#role-dialog')).not_to_be_visible()
+        # Small screens and reduced motion still expose the complete ability and close action.
+        mobile=pages[4];mobile.set_viewport_size({'width':320,'height':700});mobile.emulate_media(reduced_motion='reduce')
+        mobile.screenshot(path=str(out/'role-soldier-mobile.png'))
+        assert mobile.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        expect(mobile.locator('#role-confirm')).to_be_in_viewport()
+        mobile.locator('#role-confirm').click();mobile.locator('#reveal-role').click();mobile.locator('#role-flip').click()
+        assert mobile.locator('#role-card').evaluate('(e)=>getComputedStyle(e).transitionDuration')=='0s'
+        # Advancing the game closes cards on every client, including unrevealed cards.
+
         command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간')
+        for p in pages: expect(p.locator('#role-dialog')).not_to_be_visible()
         host.locator('#chat-input').fill('<img src=x onerror=alert(1)>');host.locator('#chat-send').click();expect(pages[5].locator('#chat-log')).to_contain_text('<img');assert pages[5].locator('#chat-log img').count()==0
         host.locator('#chat-input').fill('😀'*2001);expect(host.locator('#chat-send')).to_be_disabled();host.locator('#chat-input').fill('')
         command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 투표 시간');expect(host.locator('#submit')).to_be_disabled()
