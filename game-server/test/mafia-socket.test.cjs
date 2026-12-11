@@ -58,3 +58,38 @@ test('malformed requests and unauthorized websocket origins do not crash the ser
  const {client,origin}=await setup(t,3);const c=await client();for(const raw of ['null','[]','{bad']){c.ws.send(raw);await c.next(m=>m.type==='error');}
  const bad=new WebSocket(origin.replace('http','ws')+'/mafia-ws',{origin:'https://evil.example'});await once(bad,'error');assert.equal((await fetch(origin+'/health')).status,200);
 });
+
+test('chat delivers 60 consecutive messages without cooldown, preserves ordering and request IDs',async t=>{
+ const {clients,r}=await setup(t,3);const [a,b]=clients;
+ for(let i=0;i<60;i++)a.send({type:'chat',channel:'all',text:'burst '+i,requestId:String(i)});
+ for(let i=0;i<60;i++){const m=await b.next(m=>m.type==='chat');assert.equal(m.message.text,'burst '+i);const ack=await a.next(m=>m.type==='chat_sent');assert.equal(ack.requestId,String(i));}
+ assert.equal(a.ws.readyState,1);assert.equal(r.chat.length,60);assert.ok(!a.queue.some(m=>m.type==='error'));
+ a.send({type:'chat',channel:'all',text:'😀'.repeat(2001),requestId:'too-long'});assert.equal((await a.next(m=>m.type==='error')).requestId,'too-long');
+});
+test('phase ending requires a living majority, allows cancellation, rejects dead/stale votes and resolves choices once',async t=>{
+ const {clients,r,app}=await setup(t,5);await start(clients);const [a,b,c,d,e]=clients;
+ r.game.players.forEach((p,i)=>p.role=i===4?'mafia':'citizen');await phase(r,clients,'discussion');
+ async function vote(client,agree=true,id=r.game.phaseId){client.queue.length=0;client.send({type:'end_phase_vote',phaseId:id,agree});return client.next(m=>m.type==='state'&&m.endVote?.voted===agree||m.type==='state'&&m.game?.phaseId!==id);}
+ await vote(b);assert.equal(r.game.phase,'discussion');await vote(b);assert.equal(app.mafiaService.view(r,r.players[0]).endVote.count,1);
+ await vote(c);assert.equal(r.game.phase,'discussion');await vote(c,false);assert.equal(app.mafiaService.view(r,r.players[0]).endVote.count,1);
+ await vote(c);const old=r.game.phaseId;await vote(d);assert.equal(r.game.phase,'vote');assert.equal(r.game.phaseId,old+1);assert.equal(app.mafiaService.view(r,r.players[0]).endVote.count,0);
+ a.send({type:'end_phase_vote',phaseId:old,agree:true});await a.next(m=>m.type==='error');assert.equal(r.game.phase,'vote');
+ // A submitted majority expels the mafia; early ending must resolve it and finish the game.
+ for(const client of [a,b,c]){client.send({type:'choose',phaseId:r.game.phaseId,target:e.id});await client.next(m=>m.type==='state'&&m.game?.submitted);}
+ for(const client of [a,b,c]){client.send({type:'end_phase_vote',phaseId:r.game.phaseId,agree:true});await client.next(m=>m.type==='state'&&(m.endVote?.voted||m.phase==='finished'));}
+ assert.equal(r.game.winner,'town');assert.equal(r.phase,'finished');assert.equal(r.game.lastVote.length,5);
+ a.send({type:'end_phase_vote',phaseId:r.game.phaseId,agree:true});await a.next(m=>m.type==='error');
+ // Dead players cannot vote, and four living players require three votes, not two.
+ const second=await setup(t,5);await start(second.clients);second.r.game.players.forEach((p,i)=>p.role=i===4?'mafia':'citizen');second.r.game.players[0].alive=false;await phase(second.r,second.clients,'night');
+ second.clients[0].send({type:'end_phase_vote',phaseId:second.r.game.phaseId,agree:true});await second.clients[0].next(m=>m.type==='error');
+ assert.equal(second.app.mafiaService.view(second.r,second.r.players[0]).endVote.required,3);
+ for(const client of second.clients.slice(1,4)){client.send({type:'end_phase_vote',phaseId:second.r.game.phaseId,agree:true});await client.next(m=>m.type==='state'&&(m.endVote?.voted||m.game?.phase==='dawn'));}
+ assert.equal(second.r.game.phase,'dawn');assert.equal(second.r.game.players.filter(p=>p.alive).length,4);
+});
+test('phase-end votes retain on reconnect and recalculate the majority after a departure',async t=>{
+ const {clients,r,client,code,app}=await setup(t,6);await start(clients);r.game.players.forEach((p,i)=>p.role=i===5?'mafia':'citizen');await phase(r,clients,'discussion');
+ for(const c of clients.slice(1,4)){c.send({type:'end_phase_vote',phaseId:r.game.phaseId,agree:true});await c.next(m=>m.type==='state'&&m.endVote?.voted);}
+ assert.equal(app.mafiaService.view(r,r.players[0]).endVote.required,4);
+ const resume=await client();resume.send({type:'resume',code,token:clients[1].token});await resume.next(m=>m.type==='joined');assert.equal((await resume.next(m=>m.type==='state')).endVote.voted,true);
+ clients[0].send({type:'leave'});await clients[0].next(m=>m.type==='left');assert.equal(r.game.phase,'vote');
+});
