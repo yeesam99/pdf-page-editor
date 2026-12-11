@@ -1,0 +1,19 @@
+.mongle-result{--mr-accent:#926d38;box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;margin:auto;border:1px solid #f1dfc5;border-radius:30px;background:#fff8ef;color:#514252;box-shadow:0 24px 100px #30244055;overflow:auto;font-family:system-ui,-apple-system,sans-serif;text-align:center}
+.mongle-result::backdrop{background:#211b3b88;backdrop-filter:blur(6px)}
+.mongle-result[open]{animation:mr-reveal .55s cubic-bezier(.18,.8,.22,1) both}
+.mongle-result .mr-card{padding:14px 28px 26px;background:radial-gradient(ellipse at 50% 10%,#fffef9,#fff8ef 75%)}
+.mongle-result .mr-art{width:min(240px,65vw);aspect-ratio:2/3;margin:-8px auto -14px;background-image:url('arcade-result-art.png');background-size:300% 200%;background-position:0 0;border-radius:20px;mix-blend-mode:multiply}
+.mongle-result[data-outcome=lose]{--mr-accent:#7f72a3}.mongle-result[data-outcome=lose] .mr-art{background-position:50% 0}
+.mongle-result[data-outcome=draw] .mr-art{background-position:100% 0}
+.mongle-result[data-outcome=round]{--mr-accent:#327f71}.mongle-result[data-outcome=round] .mr-art{background-position:0 100%}
+.mongle-result[data-outcome=record] .mr-art{background-position:50% 100%}
+.mongle-result[data-outcome=clear]{--mr-accent:#8069a5}.mongle-result[data-outcome=clear] .mr-art{background-position:100% 100%}
+.mongle-result .mr-kicker{font-size:11px;font-weight:800;letter-spacing:3px;color:var(--mr-accent);margin:0 0 8px}
+.mongle-result .mr-title{font-size:clamp(25px,6vw,34px);line-height:1.25;color:#514252;margin:0 0 14px;overflow-wrap:anywhere}
+.mongle-result .mr-detail{font-size:14px;line-height:1.8;white-space:pre-line;overflow-wrap:anywhere;color:#74677c;margin:0 0 22px}
+.mongle-result .mr-close,.mr-reopen{font:700 14px system-ui,-apple-system,sans-serif;letter-spacing:0;cursor:pointer;border-radius:14px;min-height:46px;border:1px solid #d9cde7;padding:12px 18px;background:#efe6f6;color:#59456f;touch-action:manipulation}
+.mongle-result .mr-close{width:100%}.mongle-result .mr-close:focus-visible,.mr-reopen:focus-visible{outline:3px solid #8661b0;outline-offset:3px}
+.mr-reopen{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:1200;box-shadow:0 4px 20px #30244022}.mr-reopen[hidden]{display:none}
+@keyframes mr-reveal{from{opacity:0;transform:perspective(900px) rotateY(-22deg) translateY(25px) scale(.92)}to{opacity:1;transform:perspective(900px) rotateY(0) translateY(0) scale(1)}}
+@media(max-height:740px){.mongle-result .mr-art{width:160px}.mongle-result .mr-card{padding:8px 22px 18px}}
+@media(prefers-reduced-motion:reduce){.mongle-result[open]{animation:none}.mongle-result::backdrop{backdrop-filter:none}}

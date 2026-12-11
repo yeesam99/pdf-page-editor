@@ -146,6 +146,7 @@ function renderActions(){
  $('goal-text').textContent='같은 동물을 '+(g?.limit|| (state.players.length===2?5:4))+'장 받으면 패배해요.';
 }
 function render(){
+ globalThis.MongleResult?.update('roach',state);
  if(!state)return;const practice=mode==='practice',host=state.host===state.you,g=state.game,me=state.players.find(p=>p.id===state.you);
  $('room-title').textContent=practice?'친구들과 연습 테이블':'테이블 '+state.code;$('room-count').textContent=state.players.length+'/6명';
  $('copy').hidden=practice;$('ready').hidden=practice||state.phase!=='lobby';$('ready').textContent=me?.ready?'준비 취소':'준비하기';$('ready').disabled=!connected;
