@@ -1,0 +1,78 @@
+"""Real multi-client browser checks. Requires Playwright and Chromium; no external service used."""
+import json, os, subprocess
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+root = Path(__file__).resolve().parents[1]
+out = Path(os.environ.get('MAFIA_QA_OUTPUT', '/tmp/mafia-qa')); out.mkdir(parents=True, exist_ok=True)
+server_code = r"""
+const {createServer}=require('./game-server/server.cjs');
+const app=createServer();app.server.listen(0,'127.0.0.1',()=>console.log(JSON.stringify({port:app.server.address().port})));
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line),r=[...app.mafiaService.rooms.values()][0];
+ if(m.cmd==='roles'){const roles=['mafia','mafia','police','doctor','soldier','citizen','citizen','citizen','citizen','citizen'];r.game.players.forEach((p,i)=>{p.role=roles[i];p.shield=i===4;});for(const p of r.players)p.ws?.send(JSON.stringify(app.mafiaService.view(r,p)));}
+ if(m.cmd==='advance')r.game.deadline=Date.now()-1;
+ if(m.cmd==='disconnect')r.players[m.index].ws.close();
+});
+"""
+proc = subprocess.Popen(['node','-e',server_code], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+base = 'http://127.0.0.1:' + str(json.loads(proc.stdout.readline())['port'])
+def command(cmd, **kw):
+    proc.stdin.write(json.dumps(dict(cmd=cmd, **kw))+'\n'); proc.stdin.flush()
+try:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ.get('MAFIA_CHROMIUM'), args=['--no-sandbox'])
+        pages=[]; errors=[]
+        for i in range(10):
+            context=browser.new_context(viewport={'width':1440,'height':1050})
+            page=context.new_page(); page.on('pageerror', lambda e:errors.append(str(e)))
+            page.route('**/block-online-config.js', lambda r:r.fulfill(content_type='application/javascript',body='window.BLOCK_ONLINE_SERVER=location.origin;'))
+            page.goto(base+'/mafia-game.html');page.locator('#name').fill('친구'+str(i+1))
+            if i==0:
+                page.screenshot(path=str(out/'entry.png'),full_page=True)
+                page.locator('#create').click();expect(page.locator('#room')).to_be_visible();code=page.locator('#room-title').inner_text().split()[-1]
+            else:
+                page.locator('#code').fill(code);page.locator('#join').click();expect(page.locator('#room')).to_be_visible()
+            pages.append(page)
+            if i==3: expect(pages[0].locator('#soldier')).to_be_disabled()
+        host=pages[0]
+        expect(host.locator('.seat')).to_have_count(10)
+        expect(pages[1].locator('#soldier')).to_be_disabled()
+        host.locator('#soldier').check();expect(host.locator('#composition')).to_contain_text('군인 1');expect(host.locator('#composition')).to_contain_text('시민 5')
+        host.screenshot(path=str(out/'desktop-lobby.png'),full_page=True)
+        for p in pages: p.locator('#ready').click()
+        expect(host.locator('#start')).to_be_enabled();host.locator('#start').click();expect(host.locator('#phase-title')).to_have_text('비밀 직업 확인')
+        command('roles');host.locator('#reveal-role').click();expect(host.locator('#role-detail')).to_contain_text('마피아')
+        host.locator('#reveal-role').click();expect(host.locator('#role-detail')).to_be_hidden()
+        command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 이야기 시간')
+        host.locator('#chat-input').fill('<img src=x onerror=alert(1)>');host.locator('#chat-send').click();expect(pages[5].locator('#chat-log')).to_contain_text('<img');assert pages[5].locator('#chat-log img').count()==0
+        host.locator('#chat-input').fill('😀'*2001);expect(host.locator('#chat-send')).to_be_disabled();host.locator('#chat-input').fill('')
+        command('advance');expect(host.locator('#phase-title')).to_have_text('낮 · 투표 시간');expect(host.locator('#submit')).to_be_disabled()
+        host.locator('#targets button').filter(has_text='친구3').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 친구3')
+        host.locator('#targets button').filter(has_text='기권').click();host.locator('#submit').click();expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권')
+        # Reload must restore this seat and private choice, not create a new participant.
+        host.reload();expect(host.locator('#room')).to_be_visible();expect(host.locator('.seat')).to_have_count(10);expect(host.locator('#selection-text')).to_contain_text('저장된 선택: 기권')
+        command('advance');expect(host.locator('#phase-title')).to_have_text('투표 결과');command('advance');expect(host.locator('#phase-title')).to_have_text('밤 · 비밀의 시간')
+        expect(pages[5].locator('#chat-input')).to_be_disabled();expect(pages[2].locator('#chat-input')).to_be_disabled()
+        host.locator('#chat-input').fill('오늘 밤은 친구6');host.locator('#chat-send').click();expect(pages[1].locator('#chat-log')).to_contain_text('오늘 밤은 친구6');expect(pages[5].locator('#chat-log')).not_to_contain_text('오늘 밤은 친구6')
+        for p in pages[:2]: p.locator('#targets button').filter(has_text='친구6').click();p.locator('#submit').click()
+        pages[2].locator('#targets button').filter(has_text='친구1').filter(has_not_text='친구10').click();pages[2].locator('#submit').click()
+        pages[3].locator('#targets button').filter(has_text='친구4').click();pages[3].locator('#submit').click()
+        host.screenshot(path=str(out/'desktop-night.png'),full_page=True)
+        host.set_viewport_size({'width':390,'height':844});host.screenshot(path=str(out/'mobile-night.png'),full_page=True)
+        expect(host.locator('#chat-panel')).to_be_hidden();host.locator('#chat-toggle').click();expect(host.locator('#chat-panel')).to_be_visible();host.screenshot(path=str(out/'mobile-chat.png'));host.locator('#chat-close').click();expect(host.locator('#chat-panel')).to_be_hidden()
+        assert host.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        boxes=host.locator('.seat').evaluate_all('(els)=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})')
+        assert all(b['x']>=0 and b['x']+b['w']<=390 for b in boxes),boxes
+        for i,a in enumerate(boxes):
+            for b in boxes[i+1:]: assert not (a['x']<b['x']+b['w'] and a['x']+a['w']>b['x'] and a['y']<b['y']+b['h'] and a['y']+a['h']>b['y']), (a,b)
+        host.set_viewport_size({'width':320,'height':700});assert host.evaluate('document.documentElement.scrollWidth <= innerWidth');host.set_viewport_size({'width':390,'height':844})
+        command('advance');expect(host.locator('#phase-title')).to_have_text('새 아침');expect(pages[2].locator('#reports')).to_contain_text('친구1: 마피아입니다.')
+        expect(pages[5].locator('#chat-title')).to_have_text('유령 대화');pages[5].locator('#chat-input').fill('유령의 비밀');pages[5].locator('#chat-send').click();expect(host.locator('#chat-log')).not_to_contain_text('유령의 비밀')
+        # Ordinary transport loss resumes automatically with the same seat.
+        command('disconnect',index=3);expect(pages[3].locator('#status')).to_contain_text('연결 복구 중',timeout=4000);expect(pages[3].locator('#status')).to_contain_text('연결됐어요',timeout=8000)
+        assert not errors,errors
+        print('PASS: 10-client lobby, soldier option, readiness, role reveal, chat/XSS/Unicode, vote changes, reload, secret chat, night actions, police report, ghost isolation, mobile seats and reconnect')
+        print('Screenshots:',out)
+        browser.close()
+finally:
+    proc.terminate();proc.wait(timeout=10)
