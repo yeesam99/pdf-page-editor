@@ -5,7 +5,8 @@
   const AVATARS = ['🐻','🐰','🦊','🐼','🐱','🐶','🐨','🐯','🐸','🐹'];
   const PHASES = {reveal:'비밀 직업 확인',discussion:'낮 · 이야기 시간',vote:'낮 · 투표 시간',verdict:'투표 결과',night:'밤 · 비밀의 시간',dawn:'새 아침',finished:'마을의 이야기 끝'};
   let state = null, ws = null, connected = false, offset = 0, retryUntil = 0, retryTimer, joinTimer, pendingTimer;
-  let chosen = undefined, phaseKey = '', messages = [], roleOpen = false, submitting = false, chatPending = false, unread = 0;
+  let chosen = undefined, phaseKey = '', messages = [], roleOpen = false, submitting = false, unread = 0;
+  const pendingChats = new Map(); let chatSequence = 0, failedChats = [], endVotePending = false, endVoteTimer;
   let revealShown = '', cardRevealed = false;
   const CARD_ROLES = {mafia:['MAFIA','0% 0%','#ed797f','미소 뒤에 숨긴, 오늘 밤의 비밀.'], police:['POLICE','50% 0%','#83b9ff','작은 단서도 놓치지 않을게요.'], doctor:['DOCTOR','100% 0%','#74dcc2','오늘 밤, 당신을 지켜줄게요.'], soldier:['SOLDIER','0% 100%','#f1c373','한 번의 위기, 끝까지 버텨요.'], citizen:['CITIZEN','50% 100%','#bba2ef','평범한 나의 한 표가 마을을 구해요.']};
   const bubbles = new Map(), bubbleTimers = new Map();
@@ -18,7 +19,7 @@
   function send(m) { if (!connected || ws?.readyState !== 1) { status('연결 복구 후 다시 시도해주세요.', true); return false; } ws.send(JSON.stringify(m)); return true; }
   function clearBubbles() { bubbles.clear(); for (const t of bubbleTimers.values()) clearTimeout(t); bubbleTimers.clear(); }
   function reset() {
-    closeRoleCard(); revealShown = ''; state = null; chosen = undefined; phaseKey = ''; messages = []; roleOpen = false; submitting = false; chatPending = false;
+    closeRoleCard(); clearTimeout(endVoteTimer); pendingChats.clear(); failedChats = []; renderFailedChats(); revealShown = ''; state = null; chosen = undefined; phaseKey = ''; messages = []; roleOpen = false; submitting = false; endVotePending = false;
     clearTimeout(pendingTimer); clearBubbles(); unread = 0; $('unread').textContent = ''; document.body.classList.remove('in-room', 'chat-open'); $('mobile-dock').hidden = true; $('chat-input').value = ''; $('chat-error').textContent = ''; renderChat();
   }
   function exit() {
@@ -43,8 +44,9 @@
       if (m.type === 'state') {
         if (m.version !== 1) { status('페이지를 새로고침해주세요.', true); return; }
         const key = m.game ? m.code + ':' + m.game.phaseId : 'lobby';
-        if (key !== phaseKey) { closeRoleCard(); if (key === 'lobby') revealShown = ''; chosen = undefined; clearBubbles(); if (key === 'lobby' || m.game?.phase === 'reveal') roleOpen = false; phaseKey = key; }
+        if (key !== phaseKey) { endVotePending = false; clearTimeout(endVoteTimer); closeRoleCard(); if (key === 'lobby') revealShown = ''; chosen = undefined; clearBubbles(); if (key === 'lobby' || m.game?.phase === 'reveal') roleOpen = false; phaseKey = key; }
         if (chosen !== undefined && chosen !== null && !m.game?.targets.includes(chosen)) chosen = undefined;
+        if (m.endVote?.voted !== state?.endVote?.voted) { endVotePending = false; clearTimeout(endVoteTimer); }
         state = m; offset = m.now - Date.now(); submitting = false; clearTimeout(pendingTimer);
         $('entry').hidden = true; $('room').hidden = false; document.body.classList.add('in-room'); $('mobile-dock').hidden = false; render(); return;
       }
@@ -56,17 +58,17 @@
         bubbleTimers.set(m.message.sender, setTimeout(() => { bubbles.delete(m.message.sender); if (state) renderSeats(); }, 6500));
         if (state) renderSeats(); return;
       }
-      if (m.type === 'chat_sent') { chatPending = false; $('chat-input').value = ''; $('chat-error').textContent = ''; updateChat(); return; }
+      if (m.type === 'chat_sent') { pendingChats.delete(m.requestId || pendingChats.keys().next().value); return; }
       if (m.type === 'left') { exit(); return; }
       if (m.type === 'error') {
         submitting = false; clearTimeout(pendingTimer);
-        if (m.scope === 'chat') { chatPending = false; $('chat-error').textContent = m.message; updateChat(); }
-        else { status(m.message, true); if (state) render(); }
+        if (m.scope === 'chat') { const id = m.requestId || pendingChats.keys().next().value; const text = pendingChats.get(id); pendingChats.delete(id); if (text) failedChats.push(text); renderFailedChats(); $('chat-error').textContent = m.message; updateChat(); }
+        else { endVotePending = false; clearTimeout(endVoteTimer); status(m.message, true); if (state) render(); }
         if (!connected) { clearTimeout(joinTimer); ws = null; socket.close(); clearSaved(); reset(); $('entry').hidden = false; $('room').hidden = true; entryBusy(false); }
       }
     };
     socket.onclose = e => {
-      if (ws !== socket) return; if (connected) retryUntil = Date.now() + 60000; clearTimeout(joinTimer); connected = false; submitting = false; chatPending = false; if (state) render();
+      if (ws !== socket) return; if (connected) retryUntil = Date.now() + 60000; clearTimeout(joinTimer); connected = false; submitting = false; endVotePending = false; failedChats.push(...pendingChats.values()); pendingChats.clear(); renderFailedChats(); if (state) render();
       if (e.reason === 'Session resumed') { exit(); status('다른 창에서 접속했어요. 한 창에서 플레이해주세요.', true); return; }
       const s = saved(); if (s && Date.now() < retryUntil) { status('연결 복구 중 · 60초 이내 재접속하면 이어 할 수 있어요.', true); retryTimer = setTimeout(() => connect({type:'resume', ...s}, true), 1800); }
       else { ws = null; clearSaved(); reset(); $('entry').hidden = false; $('room').hidden = true; entryBusy(false); status('서버에 연결하지 못했어요. 잠시 후 다시 입장해주세요.', true); }
@@ -117,7 +119,7 @@
       $('result').append(node('h2', '', g.winner === 'draw' ? '이번 마을은 무승부' : (g.winner === 'town' ? '🕯️ 시민 팀 승리!' : '🎭 마피아 팀 승리!')), node('p', '', g.winner === 'draw' ? '20일 동안 마을의 비밀이 풀리지 않았어요.' : won ? '우리 팀이 승리했어요. 함께한 친구들에게 인사를 건네보세요.' : '아쉬운 한 판! 다음 마을에서 다시 만나요.'));
       const roles = node('div', 'result-roles'); for (const q of g.players) roles.append(node('span', 'role-chip', q.name + ' · ' + state.roles[q.role].icon + ' ' + state.roles[q.role].name)); $('result').append(roles);
     }
-    renderSeats(); renderRole(); renderAction(); renderEvents(); updateChat(); updateTimer();
+    renderSeats(); renderRole(); renderAction(); renderEndVote(); renderEvents(); updateChat(); updateTimer();
   }
   function closeRoleCard() {
     roleOpen = false; cardRevealed = false;
@@ -192,10 +194,32 @@
     $('vote-result').replaceChildren();
     if (g.lastVote) { $('vote-result').append(node('summary', '', '지난 낮의 투표 펼치기')); for (const v of g.lastVote) $('vote-result').append(node('p', '', name(v.voter) + ' → ' + (v.target ? name(v.target) : '기권'))); }
   }
+  function renderEndVote() {
+    const v = state?.endVote, g = state?.game; $('turn-controls').hidden = !v;
+    if (!v) return;
+    $('end-vote-count').textContent = v.count + '명 동의 / ' + v.required + '명 필요';
+    $('end-vote-hint').textContent = g.phase === 'vote' ? '지금 끝내면 확정한 투표만 반영해요. 미확정은 기권이에요.' : g.phase === 'night' ? '지금 끝내면 확정한 밤 행동만 실행해요. 미확정은 건너뛰어요.' : '이야기와 확인이 끝났다면 다음 단계로 함께 넘어가요.';
+    $('end-phase-vote').textContent = !v.eligible ? '생존자만 참여 가능' : endVotePending ? '반영 중…' : v.voted ? '✓ 동의함 · 취소' : '턴 종료에 동의';
+    $('end-phase-vote').disabled = !connected || !v.eligible || endVotePending;
+    $('end-phase-vote').setAttribute('aria-pressed', String(v.voted));
+    $('end-phase-vote').classList.toggle('voted', v.voted);
+  }
+  function renderFailedChats() {
+    $('chat-failures').hidden = !failedChats.length; $('chat-failed-list').replaceChildren();
+    failedChats.forEach((text, i) => { const row = node('div', 'failed-chat'); row.append(node('p', '', text)); const b = node('button', '', '입력창에 복원'); b.type = 'button'; b.onclick = () => { $('chat-input').value += ($('chat-input').value ? '\n' : '') + text; failedChats.splice(i, 1); renderFailedChats(); updateChat(); $('chat-input').focus(); }; row.append(b); $('chat-failed-list').append(row); });
+  }
   function renderEvents() { $('events').replaceChildren(); const events = state.game?.events; if (!events) $('events').append(node('li', '', '친구들이 모이면 이야기가 시작돼요.')); else for (const e of events.slice(-8).reverse()) $('events').append(node('li', '', e.text)); }
   function updateTimer() {
-    const g = state?.game; if (!g || g.winner) { $('timer').textContent = ''; $('role-card-clock').textContent = g?.winner ? '마을의 이야기가 끝났어요.' : ''; return; }
+    const g = state?.game;
+    const phase = g ? PHASES[g.phase] : '친구들을 기다려요';
+    $('mobile-phase').textContent = phase; $('chat-phase').textContent = phase;
+    $('mobile-role').hidden = !g;
+    const actionLabel = !g ? '준비 / 설정' : g.winner ? '결과 보기' : g.canAct ? (g.phase === 'vote' ? '투표하기' : '밤 행동') : g.phase === 'reveal' ? '내 카드' : g.self.alive ? '턴 종료 투표' : '진행 보기';
+    $('action-jump').textContent = actionLabel; $('chat-action').textContent = actionLabel + ' →';
+    $('action-jump').classList.toggle('needs-action', !!g?.canAct && !g.submitted);
+    if (!g || g.winner) { $('timer').textContent = ''; $('mobile-timer').textContent = ''; $('chat-timer').textContent = ''; $('role-card-clock').textContent = g?.winner ? '마을의 이야기가 끝났어요.' : ''; return; }
     const n = Math.max(0, Math.ceil((g.deadline - Date.now() - offset) / 1000)); $('timer').textContent = n ? Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0') : '진행 중…'; $('timer').classList.toggle('urgent', n <= 10);
+    $('mobile-timer').textContent = $('timer').textContent; $('chat-timer').textContent = $('timer').textContent;
     $('role-card-clock').textContent = g.phase === 'reveal' ? (n ? n + '초 후 낮이 시작돼요 · 직업 카드는 나중에도 볼 수 있어요.' : '낮이 시작됩니다…') : '카드를 닫고 ' + (PHASES[g.phase] || '게임') + '에 참여하세요.';
   }
   function currentChannel() { return state ? (state.game?.channels || ['all'])[0] : null; }
@@ -203,7 +227,7 @@
     const channel = currentChannel(), labels = {all:'전체',mafia:'마피아만',ghost:'유령만'}, length = Array.from($('chat-input').value).length;
     $('chat-title').textContent = channel === 'mafia' ? '비밀 대화' : channel === 'ghost' ? '유령 대화' : '마을 대화'; $('chat-badge').textContent = labels[channel] || '읽기 전용';
     $('chat-hint').textContent = channel === 'mafia' ? '살아 있는 동료 마피아에게만 보여요. 공격 대상을 함께 정해요.' : channel === 'ghost' ? '탈락한 참가자끼리만 보여요. 살아 있는 친구에게는 전달되지 않아요.' : channel === 'all' ? '우리 마을 모두에게 보여요. 한마디도 단서가 될 수 있어요.' : '지금은 조용히 기다리는 시간이에요. 낮이 되면 전체 대화가 열려요.';
-    $('chat-input').disabled = !connected || !channel; $('chat-send').disabled = !connected || !channel || chatPending || !length || length > 2000 || !$('chat-input').value.trim();
+    $('chat-input').disabled = !connected || !channel; $('chat-send').disabled = !connected || !channel || !length || length > 2000 || !$('chat-input').value.trim();
     $('chat-count').textContent = length.toLocaleString('en-US') + ' / 2,000';
   }
   function renderChat(scroll = false) {
@@ -235,13 +259,34 @@
   $('copy').onclick = async () => { try { await navigator.clipboard.writeText(state.code); status('초대 코드 ' + state.code + '을 복사했어요.'); } catch { status('친구에게 이 코드를 알려주세요: ' + state.code); } };
   $('leave').onclick = () => { if (state?.phase === 'play' && !confirm('게임 중 나가면 탈락해요. 나갈까요?')) return; if (!connected) exit(); else send({type:'leave'}); };
   function chat() {
-    if (chatPending || !currentChannel() || Array.from($('chat-input').value).length > 2000) return;
-    if (send({type:'chat', channel:currentChannel(), text:$('chat-input').value})) { chatPending = true; updateChat(); }
+    const text = $('chat-input').value, channel = currentChannel();
+    if (!channel || !text.trim() || Array.from(text).length > 2000) return;
+    const requestId = String(++chatSequence);
+    if (send({type:'chat', channel, text, requestId})) { pendingChats.set(requestId, text); $('chat-input').value = ''; $('chat-error').textContent = ''; updateChat(); $('chat-input').focus(); }
   }
+  $('end-phase-vote').onclick = () => {
+    const v = state?.endVote; if (!v?.eligible || endVotePending) return;
+    if (send({type:'end_phase_vote', phaseId:state.game.phaseId, agree:!v.voted})) {
+      endVotePending = true; renderEndVote(); clearTimeout(endVoteTimer);
+      endVoteTimer = setTimeout(() => { endVotePending = false; renderEndVote(); }, 5000);
+    }
+  };
   $('chat-form').onsubmit = e => { e.preventDefault(); chat(); }; $('chat-input').oninput = updateChat;
   $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); chat(); } };
-  $('chat-toggle').onclick = () => { document.body.classList.add('chat-open'); unread = 0; $('unread').textContent = ''; $('chat-log').scrollTop = $('chat-log').scrollHeight; };
-  $('chat-close').onclick = () => document.body.classList.remove('chat-open');
-  $('action-jump').onclick = () => { document.body.classList.remove('chat-open'); const target = !state?.game ? $('lobby-settings') : state.game.winner ? $('result') : state.game.phase === 'reveal' ? $('role-panel') : $('action-panel'); target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block:'start'}); };
+  function closeChat() { document.body.classList.remove('chat-open'); $('chat-toggle').setAttribute('aria-expanded', 'false'); $('chat-input').blur(); }
+  function jumpTo(target) { closeChat(); target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block:'start'}); }
+  function showAction() { if (state?.game?.phase === 'reveal') { closeChat(); openRoleCard(); return; } jumpTo(!state?.game ? $('lobby-settings') : state.game.winner ? $('result') : state.game.canAct ? $('action-panel') : $('turn-controls')); }
+  $('chat-toggle').onclick = () => { document.body.classList.add('chat-open'); $('chat-toggle').setAttribute('aria-expanded','true'); unread = 0; $('unread').textContent = ''; $('chat-log').scrollTop = $('chat-log').scrollHeight; };
+  $('chat-close').onclick = closeChat;
+  $('action-jump').onclick = showAction; $('chat-action').onclick = showAction;
+  $('village-jump').onclick = () => jumpTo($('village'));
+  $('mobile-role').onclick = openRoleCard;
+  function viewportChanged() {
+    const v = window.visualViewport;
+    document.documentElement.style.setProperty('--viewport-height', (v?.height || innerHeight) + 'px');
+    document.documentElement.style.setProperty('--viewport-top', (v?.offsetTop || 0) + 'px');
+    if (document.body.classList.contains('chat-open') && document.activeElement === $('chat-input')) requestAnimationFrame(() => { $('chat-log').scrollTop = $('chat-log').scrollHeight; });
+  }
+  window.visualViewport?.addEventListener('resize', viewportChanged); window.visualViewport?.addEventListener('scroll', viewportChanged); window.addEventListener('resize', viewportChanged); viewportChanged();
   setInterval(updateTimer, 250); const s = saved(); if (s?.code && s?.token) connect({type:'resume', ...s});
 })();
