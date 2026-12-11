@@ -12,11 +12,25 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
   function view(r, p) {
     return {type: 'state', version: 1, code: r.code, you: p.id, host: r.host, phase: r.phase, options: r.options,
       now: now(), roles: Core.ROLES, composition: r.players.length >= 3 ? Core.composition(r.players.length, r.options.soldier) : null,
-      players: r.players.map(q => ({id: q.id, name: q.name, ready: q.ready, connected: !!q.ws})), game: Core.view(r.game, p.id)};
+      endVote: endVoteState(r, p), players: r.players.map(q => ({id: q.id, name: q.name, ready: q.ready, connected: !!q.ws})), game: Core.view(r.game, p.id)};
   }
   function publish(r) { for (const p of r.players) send(p.ws, view(r, p)); }
   function host(r) { if (!r.players.some(p => p.id === r.host && p.ws)) r.host = r.players.find(p => p.ws)?.id; }
   function sync(r) { if (r.game?.winner) r.phase = 'finished'; }
+  function endVoteState(r, p) {
+    if (r.phase !== 'play' || !r.game || r.game.winner) return null;
+    if (r.endVotes?.phaseId !== r.game.phaseId) r.endVotes = {phaseId: r.game.phaseId, voters: new Set()};
+    const live = r.game.players.filter(q => q.alive), eligible = live.some(q => q.id === p?.id);
+    const count = live.filter(q => r.endVotes.voters.has(q.id)).length;
+    return {count, required: Math.floor(live.length / 2) + 1, total: live.length, eligible, voted: eligible && r.endVotes.voters.has(p.id)};
+  }
+  function finishVotedPhase(r) {
+    const vote = endVoteState(r);
+    if (!vote || vote.count < vote.required) return;
+    r.game.events.push({id: ++r.game.eventSeq, text: `생존자 ${vote.count}/${vote.total}명의 동의로 현재 단계를 마쳤어요.`});
+    r.game.events = r.game.events.slice(-60);
+    r.game.deadline = now(); Core.advance(r.game, now()); sync(r);
+  }
   function expirePhase(r) { if (r.phase === 'play' && Core.advance(r.game, now())) { sync(r); publish(r); } }
   function visible(m, p) { return m.audience === null || m.audience.includes(p.id); }
   function publicChat(m) { const {audience, ...safe} = m; return safe; }
@@ -26,9 +40,7 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
     if (typeof m.text !== 'string' || Array.from(m.text).length > 2000) throw Error('채팅은 최대 2,000자까지 입력해주세요.');
     const text = m.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim();
     if (!text) throw Error('메시지를 입력해주세요.');
-    const at = now(); p.chatTimes = (p.chatTimes || []).filter(t => at - t < 10000);
-    if (p.chatTimes.length >= 5 || p.chatTimes.length && at - p.chatTimes.at(-1) < 800) throw Error('잠시 후 다시 보내주세요.');
-    p.chatTimes.push(at);
+    const at = now();
     const audience = m.channel === 'all' ? null : r.game.players.filter(q => m.channel === 'mafia' ? q.alive && q.role === 'mafia' : !q.alive).map(q => q.id);
     const message = {id: ++r.chatSeq, at, channel: m.channel, text, sender: p.id, name: p.name, audience};
     r.chat.push(message); r.chat = r.chat.slice(-100);
@@ -52,10 +64,13 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
       let m;
       try {
         if (binary) throw Error('텍스트 요청만 지원해요.');
-        if (now() - windowAt >= 1000) { count = 0; windowAt = now(); }
-        if (++count > 30) { ws.close(1008, 'Rate limit'); return; }
         try { m = JSON.parse(raw); } catch { throw Error('올바르지 않은 요청이에요.'); }
         if (!m || typeof m !== 'object' || Array.isArray(m)) throw Error('올바르지 않은 요청이에요.');
+        // Registered chat has no message-rate cooldown. Keep control-request and transport bounds.
+        if (!(r && p?.ws === ws && m.type === 'chat')) {
+          if (now() - windowAt >= 1000) { count = 0; windowAt = now(); }
+          if (++count > 30) { ws.close(1008, 'Rate limit'); return; }
+        }
         if (m.type === 'ping') { send(ws, {type: 'pong'}); return; }
         if (!r) {
           if (!['create', 'join', 'resume'].includes(m.type)) throw Error('먼저 방에 입장해주세요.');
@@ -85,9 +100,9 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
         }
         if (p.ws !== ws) throw Error('다른 창에서 접속했어요.');
         expirePhase(r);
-        if (m.type === 'chat') { sendChat(r, p, m); send(ws, {type: 'chat_sent'}); return; }
+        if (m.type === 'chat') { sendChat(r, p, m); send(ws, {type: 'chat_sent', requestId: typeof m.requestId === 'string' ? m.requestId.slice(0, 80) : undefined}); return; }
         if (m.type === 'leave') {
-          if (r.phase === 'play') { Core.abandon(r.game, p.id); p.token = null; p.ws = null; p.gone = now(); sync(r); }
+          if (r.phase === 'play') { Core.abandon(r.game, p.id); p.token = null; p.ws = null; p.gone = now(); sync(r); finishVotedPhase(r); }
           else r.players = r.players.filter(q => q !== p);
           host(r); lobbyChanged(r); if (!r.players.some(q => q.ws)) r.emptyAt = now(); publish(r);
           r = null; p = null; send(ws, {type: 'left'}); ws.close(1000); return;
@@ -106,6 +121,15 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
             if (r.players.length < 3 || r.players.some(q => !q.ws || !q.ready)) throw Error('3명 이상 모두 준비해야 시작할 수 있어요.');
             r.game = Core.create(r.players, r.options, now()); r.phase = 'play';
             r.chat = []; for (const q of r.players) send(q.ws, {type: 'chat_history', messages: []}); break;
+          case 'end_phase_vote': {
+            if (r.phase !== 'play') throw Error('진행 중인 게임에서 투표해주세요.');
+            if (m.phaseId !== r.game.phaseId) throw Error('진행 단계가 바뀌었어요. 현재 단계를 확인해주세요.');
+            const vote = endVoteState(r, p);
+            if (!vote?.eligible) throw Error('생존자만 단계 종료에 투표할 수 있어요.');
+            if (typeof m.agree !== 'boolean') throw Error('찬성 여부를 확인해주세요.');
+            if (m.agree) r.endVotes.voters.add(p.id); else r.endVotes.voters.delete(p.id);
+            finishVotedPhase(r); break;
+          }
           case 'choose':
             if (r.phase !== 'play') throw Error('진행 중인 게임이 아니에요.');
             Core.act(r.game, p.id, m);
@@ -122,7 +146,7 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
           default: throw Error('지원하지 않는 요청이에요.');
         }
         publish(r);
-      } catch (e) { send(ws, {type: 'error', scope: m?.type === 'chat' ? 'chat' : 'game', message: e.message}); }
+      } catch (e) { send(ws, {type: 'error', scope: m?.type === 'chat' ? 'chat' : 'game', requestId: typeof m?.requestId === 'string' ? m.requestId.slice(0, 80) : undefined, message: e.message}); }
     });
     ws.on('close', () => {
       clearTimeout(hello);
@@ -134,7 +158,7 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
     for (const [code, r] of rooms) {
       let changed = false;
       for (const p of [...r.players]) if (!p.ws && p.gone != null && now() - p.gone >= 60000) {
-        if (r.phase === 'play') { Core.abandon(r.game, p.id); p.gone = null; p.token = null; sync(r); }
+        if (r.phase === 'play') { Core.abandon(r.game, p.id); p.gone = null; p.token = null; sync(r); finishVotedPhase(r); }
         else { r.players = r.players.filter(q => q !== p); lobbyChanged(r); }
         changed = true;
       }
