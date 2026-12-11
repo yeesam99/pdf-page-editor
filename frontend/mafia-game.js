@@ -101,6 +101,9 @@
     $('ready').disabled = !connected; $('ready').textContent = state.players.find(p => p.id === state.you)?.ready ? '✓ 준비 완료 · 취소' : '준비하기';
     $('start').disabled = !connected || state.players.length < 3 || state.players.some(p => !p.ready || !p.connected); $('rematch').disabled = !connected;
     $('lobby-settings').hidden = !lobby; $('soldier').checked = state.options.soldier; $('soldier').disabled = !connected || !isHost || state.players.length < 5;
+    $('day-untimed').checked = !!state.options.dayUntimed; $('day-untimed').disabled = !connected || !isHost;
+    $('room-mode').textContent = state.options.dayUntimed ? '낮 무제한 · 과반수 진행' : '시간제 진행';
+    $('day-untimed-help').textContent = '낮 대화·투표는 시간 제한 없이, 생존자 과반수의 턴 종료 동의로 진행해요. 밤은 30초예요.' + (isHost ? ' 변경하면 모두 다시 준비해주세요.' : ' 방장만 변경할 수 있어요.');
     $('soldier-help').textContent = state.players.length < 5 ? '5명 이상 모이면 선택할 수 있어요.' : isHost ? '시민 1명을 군인으로 바꿔요. 설정 변경 시 모두 다시 준비해주세요.' : '방장만 변경할 수 있어요. 군인은 시민 1명을 대신해요.';
     $('composition').replaceChildren();
     if (state.composition) for (const [role, count] of Object.entries(state.composition)) if (count) $('composition').append(node('span', 'role-chip', state.roles[role].icon + ' ' + state.roles[role].name + ' ' + count));
@@ -169,8 +172,8 @@
     let title = '', hint = '';
     if (!g.self.alive) { title = '마을의 이야기를 지켜봐요'; hint = '살아 있는 친구들의 대화를 읽고, 유령 채팅에서 탈락한 친구들과 이야기할 수 있어요.'; }
     else if (g.phase === 'reveal') { title = '내 직업을 먼저 확인하세요'; hint = '‘직업 카드 보기’를 누르면 내 카드를 다시 볼 수 있어요. 첫날은 낮 대화부터 시작해요.'; }
-    else if (g.phase === 'discussion') { title = '친구들과 이야기해보세요'; hint = '누가 마피아일까요? 오른쪽 또는 아래 채팅에서 이야기해요. 시간이 끝나면 투표를 시작해요.'; }
-    else if (g.phase === 'vote') { title = '누구를 추방할까요?'; hint = '대상을 고른 뒤 선택을 확정하세요. 동률·기권 최다이면 추방하지 않아요. 마감 전 변경할 수 있어요.'; }
+    else if (g.phase === 'discussion') { title = '친구들과 이야기해보세요'; hint = g.deadline === null ? '시간 제한 없이 대화해요. 생존자 과반수가 ‘턴 종료에 동의’를 누르면 추방 투표를 시작해요.' : '누가 마피아일까요? 오른쪽 또는 아래 채팅에서 이야기해요. 시간이 끝나면 투표를 시작해요.'; }
+    else if (g.phase === 'vote') { title = '누구를 추방할까요?'; hint = '대상을 고른 뒤 선택을 확정하세요. 동률·기권 최다이면 추방하지 않아요.' + (g.deadline === null ? ' 시간 제한은 없고, 생존자 과반수가 턴 종료에 동의하면 결과를 처리해요.' : ' 마감 전 변경할 수 있어요.'); }
     else if (g.phase === 'night') {
       const r = g.self.role;
       title = r === 'mafia' ? '오늘 밤 누구를 공격할까요?' : r === 'police' ? '누구의 정체를 조사할까요?' : r === 'doctor' ? '오늘 밤 누구를 지킬까요?' : '조용히 밤을 기다려요';
@@ -197,6 +200,7 @@
   function renderEndVote() {
     const v = state?.endVote, g = state?.game; $('turn-controls').hidden = !v;
     if (!v) return;
+    $('end-vote-rule').textContent = g.deadline === null ? '낮 시간 무제한 · 생존자 과반수가 동의해야 다음 단계로 넘어가요.' : '생존자 과반수가 동의하면 바로 다음 단계로 넘어가요.';
     $('end-vote-count').textContent = v.count + '명 동의 / ' + v.required + '명 필요';
     $('end-vote-hint').textContent = g.phase === 'vote' ? '지금 끝내면 확정한 투표만 반영해요. 미확정은 기권이에요.' : g.phase === 'night' ? '지금 끝내면 확정한 밤 행동만 실행해요. 미확정은 건너뛰어요.' : '이야기와 확인이 끝났다면 다음 단계로 함께 넘어가요.';
     $('end-phase-vote').textContent = !v.eligible ? '생존자만 참여 가능' : endVotePending ? '반영 중…' : v.voted ? '✓ 동의함 · 취소' : '턴 종료에 동의';
@@ -218,6 +222,13 @@
     $('action-jump').textContent = actionLabel; $('chat-action').textContent = actionLabel + ' →';
     $('action-jump').classList.toggle('needs-action', !!g?.canAct && !g.submitted);
     if (!g || g.winner) { $('timer').textContent = ''; $('mobile-timer').textContent = ''; $('chat-timer').textContent = ''; $('role-card-clock').textContent = g?.winner ? '마을의 이야기가 끝났어요.' : ''; return; }
+    const untimed = g.deadline === null;
+    $('timer').classList.toggle('untimed', untimed); $('timer').setAttribute('aria-label', untimed ? '낮 시간 제한 없음' : '남은 시간');
+    if (untimed) {
+      $('timer').textContent = '무제한'; $('timer').classList.remove('urgent');
+      $('mobile-timer').textContent = '∞'; $('chat-timer').textContent = '무제한';
+      $('role-card-clock').textContent = '낮 시간 무제한 · 과반수의 턴 종료 동의로 진행해요.'; return;
+    }
     const n = Math.max(0, Math.ceil((g.deadline - Date.now() - offset) / 1000)); $('timer').textContent = n ? Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0') : '진행 중…'; $('timer').classList.toggle('urgent', n <= 10);
     $('mobile-timer').textContent = $('timer').textContent; $('chat-timer').textContent = $('timer').textContent;
     $('role-card-clock').textContent = g.phase === 'reveal' ? (n ? n + '초 후 낮이 시작돼요 · 직업 카드는 나중에도 볼 수 있어요.' : '낮이 시작됩니다…') : '카드를 닫고 ' + (PHASES[g.phase] || '게임') + '에 참여하세요.';
@@ -239,6 +250,7 @@
   $('join').onclick = () => { reset(); clearSaved(); connect({type:'join', name:$('name').value, code:$('code').value.trim()}); };
   $('ready').onclick = () => send({type:'ready', ready:!state.players.find(p => p.id === state.you)?.ready});
   $('start').onclick = () => send({type:'start'}); $('rematch').onclick = () => send({type:'rematch'});
+  $('day-untimed').onchange = () => { if (!send({type:'settings', dayUntimed:$('day-untimed').checked})) render(); };
   $('soldier').onchange = () => { if (!send({type:'settings', soldier:$('soldier').checked})) render(); };
   $('reveal-role').onclick = openRoleCard;
   $('role-close').onclick = closeRoleCard; $('role-confirm').onclick = closeRoleCard;
