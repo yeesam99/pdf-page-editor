@@ -19,11 +19,11 @@ function create(players, options = {}, now = Date.now(), pick = randomInt) {
   const deck = Object.entries(counts).flatMap(([role, count]) => Array(count).fill(role));
   for (let i = deck.length - 1; i > 0; i--) { const j = pick(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
   return {players: players.map((p, i) => ({id: p.id, name: p.name, role: deck[i], alive: true, shield: deck[i] === 'soldier', reports: []})),
-    counts, day: 1, phase: 'reveal', phaseId: 1, deadline: now + DURATIONS.reveal, choices: {}, winner: null,
+    counts, dayUntimed: options.dayUntimed === true, day: 1, phase: 'reveal', phaseId: 1, deadline: now + DURATIONS.reveal, choices: {}, winner: null,
     events: [{id: 1, text: '역할이 배정됐어요. 첫날은 대화와 투표부터 시작해요.'}], eventSeq: 1, lastVote: null};
 }
 function event(g, text) { g.events.push({id: ++g.eventSeq, text}); g.events = g.events.slice(-60); }
-function transition(g, phase, now) { g.phase = phase; g.phaseId++; g.choices = {}; g.deadline = now + DURATIONS[phase]; }
+function transition(g, phase, now) { g.phase = phase; g.phaseId++; g.choices = {}; g.deadline = g.dayUntimed && ['discussion', 'vote'].includes(phase) ? null : now + DURATIONS[phase]; }
 function alive(g) { return g.players.filter(p => p.alive); }
 function finish(g, winner) { g.winner = winner; g.phase = 'finished'; g.phaseId++; g.deadline = 0; g.choices = {}; event(g, winner === 'town' ? '시민 팀 승리! 마피아를 모두 찾았어요.' : winner === 'mafia' ? '마피아 팀 승리! 마을을 장악했어요.' : '20일 동안 승부가 나지 않아 무승부로 마칩니다.'); }
 function checkWin(g) {
@@ -72,7 +72,7 @@ function resolveNight(g) {
   } else event(g, '아침이 밝았어요. 밤사이 희생자는 없었어요.');
 }
 function advance(g, now = Date.now()) {
-  if (g.winner || now < g.deadline) return false;
+  if (g.winner || g.deadline === null || now < g.deadline) return false;
   switch (g.phase) {
     case 'reveal': transition(g, 'discussion', now); event(g, '1일 차 낮 · 서로 이야기하고 수상한 사람을 찾아보세요.'); break;
     case 'discussion': transition(g, 'vote', now); event(g, '투표 시간이에요. 마감 전까지 선택을 바꿀 수 있어요.'); break;

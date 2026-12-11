@@ -78,7 +78,7 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
           if (m.type === 'create') {
             if (rooms.size >= 50) throw Error('방이 가득 찼어요. 잠시 후 다시 시도해주세요.');
             let code; do { code = String(randomInt(100000, 1000000)); } while (rooms.has(code));
-            target = {code, players: [], phase: 'lobby', options: {soldier: false}, game: null, chat: [], chatSeq: 0, emptyAt: null};
+            target = {code, players: [], phase: 'lobby', options: {soldier: false, dayUntimed: false}, game: null, chat: [], chatSeq: 0, emptyAt: null};
           } else target = rooms.get(String(m.code));
           if (!target) throw Error('방이 없어요. 초대 코드를 확인해주세요.');
           let member;
@@ -110,9 +110,13 @@ function attachMafia(server, {allowedOrigins = '', now = () => Date.now()} = {})
         switch (m.type) {
           case 'settings':
             if (r.phase !== 'lobby' || r.host !== p.id) throw Error('대기실에서 방장만 설정할 수 있어요.');
-            if (typeof m.soldier !== 'boolean') throw Error('군인 옵션을 확인해주세요.');
+            if (m.soldier === undefined && m.dayUntimed === undefined) throw Error('변경할 설정을 확인해주세요.');
+            if (m.soldier !== undefined && typeof m.soldier !== 'boolean') throw Error('군인 옵션을 확인해주세요.');
+            if (m.dayUntimed !== undefined && typeof m.dayUntimed !== 'boolean') throw Error('낮 시간 옵션을 확인해주세요.');
             if (m.soldier && r.players.length < 5) throw Error('군인은 5인 이상일 때 포함할 수 있어요.');
-            r.options.soldier = m.soldier; r.players.forEach(q => q.ready = false); break;
+            if (m.soldier !== undefined) r.options.soldier = m.soldier;
+            if (m.dayUntimed !== undefined) r.options.dayUntimed = m.dayUntimed;
+            r.players.forEach(q => q.ready = false); break;
           case 'ready':
             if (r.phase !== 'lobby') throw Error('대기실에서 준비해주세요.');
             p.ready = m.ready === true; break;
