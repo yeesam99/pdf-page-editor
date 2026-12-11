@@ -129,6 +129,7 @@
     if (state.taxReceipt) $('receipt-text').textContent = `내가 준 카드: ${cardText(state.taxReceipt.given)} / 받은 카드: ${cardText(state.taxReceipt.received)}`;
   }
   function render() {
+ globalThis.MongleResult?.update('dalmuti',state);
     if (!state) return;
     const isHost = state.host === state.you, lobby = state.phase === 'lobby', human = me(), turn = state.players.find(p => p.id === state.turn);
     $('room-code').textContent = state.code; $('round-label').textContent = `${state.practice ? 'AI 연습' : '온라인 대전'} · ${lobby ? `${state.totalRounds}판 경기` : `${state.round} / ${state.totalRounds}판`}`;

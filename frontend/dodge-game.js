@@ -37,10 +37,11 @@
    document.querySelector('.arena-shell').classList.toggle('burst',game.surge);
    $('pressure-bar').style.width=Math.min(100,game.difficulty*18+game.shots.length/8)+'%';$('pressure').textContent=game.surge?'OVERDRIVE · 탄막이 겹치고 있어요':'기본 압박 ×'+(1+game.difficulty*.65).toFixed(2);
    if(game.status==='over'&&!saved){saved=true;clearInput();const record=game.score>best;best=Math.max(best,game.score);try{localStorage.setItem('mongle-dodge-best-v2-ms',String(best));}catch{stored=false;}
+    globalThis.MongleResult?.show({outcome:record?'record':'clear',detail:timeText(game.time)+' 생존 · 근접 회피 '+game.grazes+'회'});
     show(game.hp?'여기까지 버텼어요':'단 한 번의 빈틈.',timeText(game.time)+' 생존\n'+(record?'새로운 최고 기록!':'다음 도전은 0.01초 더.'),'한 번 더 도전 →','ONE LIFE. EVERY SECOND COUNTS.');$('share-result').hidden=false;$('best').textContent=timeText(best/1000);$('storage-note').textContent=stored?'v2 생존 기록 · 이 브라우저에 저장':'기록 저장 불가 · 현재 화면에서만 유지';
    }
  }
- function start(){clearInput();focus=false;$('focus').setAttribute('aria-pressed','false');const code=normalize($('seed').value);$('seed').value=code;game=new Game(code);saved=false;last=performance.now();$('overlay').hidden=true;$('share-result').hidden=true;ui();draw();canvas.focus({preventScroll:true});}
+ function start(){globalThis.MongleResult?.reset();clearInput();focus=false;$('focus').setAttribute('aria-pressed','false');const code=normalize($('seed').value);$('seed').value=code;game=new Game(code);saved=false;last=performance.now();$('overlay').hidden=true;$('share-result').hidden=true;ui();draw();canvas.focus({preventScroll:true});}
  function pause(reason){if(!active())return;clearInput();if(game.status==='paused'){game.resume();last=performance.now();$('overlay').hidden=true;canvas.focus({preventScroll:true});}else{game.pause();show('잠깐 쉬어가요',reason||'시간과 별비가 모두 멈췄어요.','이어서 플레이 →','PAUSE & BREATHE');$('share-result').hidden=true;}ui();draw();}
  $('start').addEventListener('click',()=>game?.status==='paused'?pause():start());$('pause').addEventListener('click',()=>pause());
  $('restart').addEventListener('click',()=>{if(!active()||confirm('현재 기록을 끝내고 새로 시작할까요?'))start();});$('end').addEventListener('click',()=>{if(active()&&confirm('현재 생존 기록으로 게임을 끝낼까요?')){game.end();ui();draw();}});

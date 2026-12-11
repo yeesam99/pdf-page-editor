@@ -61,6 +61,7 @@
    if(m.phase==='playing'&&previous?.phase!=='playing'&&!document.hidden)$('board').focus({preventScroll:true});
  }
  function updateUI(){
+   globalThis.MongleResult?.update('block-online',state);
    if(!state)return;const me=state.players.find(p=>p.id===state.you),host=state.host===state.you,waiting=state.phase==='waiting',finished=state.phase==='finished',team=state.mode==='team',battle=state.mode!=='score';
    $('room-mode').textContent=team?'빨강 vs 파랑 · 팀 공격 대전':battle?'공격 대전 · 마지막 생존자':'3분 점수전 · 공격 없음';$('clock-label').textContent=battle?'생존 시간':'남은 시간';$('match-eyebrow').textContent=team?'RED TEAM VS BLUE TEAM':battle?'LAST STACKER STANDING':'THREE MINUTE SCORE RACE';$('battle-stats').hidden=$('battle-rules').hidden=!battle;$('incoming').textContent=me.incoming||0;$('sent').textContent=me.sent||0;$('cancelled').textContent=me.cancelled||0;$('battle-stats').classList.toggle('danger',me.incoming>0);const target=state.players.find(p=>p.id===state.targetId);$('target-name').textContent='다음 공격 대상 · '+(target?.name||'—');const event=state.lastEvent;$('attack-feedback').textContent=event&&state.now-event.at<4500?event.label+' · 상쇄 '+event.cancelled+' / 전송 '+event.sent+(event.targetName?' → '+event.targetName:''):'내 공격은 대기 중인 방해 줄부터 상쇄해요.';$('room-label').textContent=state.code;$('members').textContent=state.players.length+' / 4명';$('lobby').hidden=!waiting;$('match').hidden=waiting;
    $('ready').textContent=me.ready?'준비 완료 · 취소':'준비하기 ✓';$('ready').disabled=!connected;$('ready').setAttribute('aria-pressed',String(me.ready));

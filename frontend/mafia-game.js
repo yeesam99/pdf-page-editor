@@ -95,6 +95,7 @@
     });
   }
   function render() {
+ globalThis.MongleResult?.update('mafia',state);
     if (!state) return; const g = state.game, isHost = state.host === state.you, lobby = state.phase === 'lobby';
     $('room-title').textContent = '마을 ' + state.code; $('room-count').textContent = state.players.length + ' / 10명';
     $('ready').hidden = !lobby; $('start').hidden = !lobby || !isHost; $('rematch').hidden = state.phase !== 'finished' || !isHost;
