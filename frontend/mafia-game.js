@@ -6,6 +6,8 @@
   const PHASES = {reveal:'비밀 직업 확인',discussion:'낮 · 이야기 시간',vote:'낮 · 투표 시간',verdict:'투표 결과',night:'밤 · 비밀의 시간',dawn:'새 아침',finished:'마을의 이야기 끝'};
   let state = null, ws = null, connected = false, offset = 0, retryUntil = 0, retryTimer, joinTimer, pendingTimer;
   let chosen = undefined, phaseKey = '', messages = [], roleOpen = false, submitting = false, chatPending = false, unread = 0;
+  let revealShown = '', cardRevealed = false;
+  const CARD_ROLES = {mafia:['MAFIA','0% 0%','#ed797f','미소 뒤에 숨긴, 오늘 밤의 비밀.'], police:['POLICE','50% 0%','#83b9ff','작은 단서도 놓치지 않을게요.'], doctor:['DOCTOR','100% 0%','#74dcc2','오늘 밤, 당신을 지켜줄게요.'], soldier:['SOLDIER','0% 100%','#f1c373','한 번의 위기, 끝까지 버텨요.'], citizen:['CITIZEN','50% 100%','#bba2ef','평범한 나의 한 표가 마을을 구해요.']};
   const bubbles = new Map(), bubbleTimers = new Map();
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const name = id => state?.players.find(p => p.id === id)?.name || '참가자';
@@ -16,7 +18,7 @@
   function send(m) { if (!connected || ws?.readyState !== 1) { status('연결 복구 후 다시 시도해주세요.', true); return false; } ws.send(JSON.stringify(m)); return true; }
   function clearBubbles() { bubbles.clear(); for (const t of bubbleTimers.values()) clearTimeout(t); bubbleTimers.clear(); }
   function reset() {
-    state = null; chosen = undefined; phaseKey = ''; messages = []; roleOpen = false; submitting = false; chatPending = false;
+    closeRoleCard(); revealShown = ''; state = null; chosen = undefined; phaseKey = ''; messages = []; roleOpen = false; submitting = false; chatPending = false;
     clearTimeout(pendingTimer); clearBubbles(); unread = 0; $('unread').textContent = ''; document.body.classList.remove('in-room', 'chat-open'); $('mobile-dock').hidden = true; $('chat-input').value = ''; $('chat-error').textContent = ''; renderChat();
   }
   function exit() {
@@ -41,7 +43,7 @@
       if (m.type === 'state') {
         if (m.version !== 1) { status('페이지를 새로고침해주세요.', true); return; }
         const key = m.game ? m.code + ':' + m.game.phaseId : 'lobby';
-        if (key !== phaseKey) { chosen = undefined; clearBubbles(); if (key === 'lobby' || m.game?.phase === 'reveal') roleOpen = false; phaseKey = key; }
+        if (key !== phaseKey) { closeRoleCard(); if (key === 'lobby') revealShown = ''; chosen = undefined; clearBubbles(); if (key === 'lobby' || m.game?.phase === 'reveal') roleOpen = false; phaseKey = key; }
         if (chosen !== undefined && chosen !== null && !m.game?.targets.includes(chosen)) chosen = undefined;
         state = m; offset = m.now - Date.now(); submitting = false; clearTimeout(pendingTimer);
         $('entry').hidden = true; $('room').hidden = false; document.body.classList.add('in-room'); $('mobile-dock').hidden = false; render(); return;
@@ -117,19 +119,54 @@
     }
     renderSeats(); renderRole(); renderAction(); renderEvents(); updateChat(); updateTimer();
   }
+  function closeRoleCard() {
+    roleOpen = false; cardRevealed = false;
+    if ($('role-dialog').open) $('role-dialog').close();
+    document.body.classList.remove('role-modal-open');
+    $('reveal-role').setAttribute('aria-expanded', 'false');
+    $('role-card').classList.remove('is-revealed');
+    $('role-card-front').setAttribute('aria-hidden', 'true');
+    $('role-card-front').inert = true;
+    $('role-card-name').textContent = ''; $('role-card-help').textContent = ''; $('role-card-extra').textContent = '';
+  }
+  function openRoleCard() {
+    if (!state?.game) return;
+    cardRevealed = false; roleOpen = true;
+    $('role-card').classList.remove('is-revealed');
+    $('role-dialog').style.setProperty('--role-color', '#efd6a3');
+    $('role-card-front').setAttribute('aria-hidden', 'true'); $('role-card-front').inert = true;
+    $('role-flip').inert = false; $('role-flip').removeAttribute('aria-hidden');
+    $('role-dialog-title').textContent = '당신에게 도착한 비밀';
+    $('role-dialog-hint').textContent = '카드를 눌러 당신의 직업을 확인하세요.';
+    $('role-confirm').hidden = true;
+    $('reveal-role').setAttribute('aria-expanded', 'true');
+    document.body.classList.add('role-modal-open');
+    if (!$('role-dialog').open) $('role-dialog').showModal();
+    $('role-flip').focus(); updateTimer();
+  }
+  function paintRoleCard() {
+    const g = state?.game; if (!g || !cardRevealed) return;
+    const role = g.self.role, r = state.roles[role], art = CARD_ROLES[role];
+    $('role-dialog').style.setProperty('--role-color', art[2]);
+    $('role-card-front').style.setProperty('--art-position', art[1]);
+    $('role-card-en').textContent = art[0]; $('role-card-team').textContent = role === 'mafia' ? '마피아 팀' : '시민 팀';
+    $('role-card-name').textContent = r.name; $('role-card-quote').textContent = art[3]; $('role-card-help').textContent = r.help;
+    $('role-card-extra').textContent = role === 'soldier' ? (g.self.shield ? '야간 방어 · 1회 남음' : '야간 방어 · 사용 완료') : role === 'mafia' ? '동료: ' + (g.teammates.filter(p => p.id !== state.you).map(p => name(p.id)).join(', ') || '이번 마을은 나 혼자예요.') : '';
+  }
   function renderRole() {
-    const g = state.game; $('role-panel').hidden = !g; $('role-detail').hidden = !roleOpen; $('reveal-role').textContent = roleOpen ? '직업 가리기' : '직업 확인하기'; $('reveal-role').setAttribute('aria-expanded', String(roleOpen)); $('role-detail').replaceChildren();
-    if (!g || !roleOpen) return; const r = state.roles[g.self.role];
-    $('role-detail').append(node('strong', '', r.icon + ' ' + r.name), node('p', '', r.help));
-    if (g.self.role === 'soldier') $('role-detail').append(node('p', '', g.self.shield ? '야간 방어 · 1회 남음' : '야간 방어 · 사용 완료'));
-    if (g.self.role === 'mafia') $('role-detail').append(node('p', '', '동료: ' + (g.teammates.filter(p => p.id !== state.you).map(p => name(p.id)).join(', ') || '이번 마을은 나 혼자예요.')));
+    const g = state.game; $('role-panel').hidden = !g;
+    $('role-detail').hidden = true; $('role-detail').replaceChildren();
+    $('reveal-role').textContent = '직업 카드 보기';
+    if (!g) return;
+    if (g.phase === 'reveal' && revealShown !== phaseKey) { revealShown = phaseKey; openRoleCard(); }
+    if (roleOpen) paintRoleCard();
   }
   function renderAction() {
     const g = state.game; $('action-panel').hidden = !g || !!g.winner; if (!g || g.winner) return;
     const can = g.canAct; $('action-state').textContent = !connected ? '연결 복구 중' : !g.self.alive ? '탈락 · 관전 중' : g.submitted ? '선택 저장됨' : can ? '내 선택이 필요해요' : '진행 대기';
     let title = '', hint = '';
     if (!g.self.alive) { title = '마을의 이야기를 지켜봐요'; hint = '살아 있는 친구들의 대화를 읽고, 유령 채팅에서 탈락한 친구들과 이야기할 수 있어요.'; }
-    else if (g.phase === 'reveal') { title = '내 직업을 먼저 확인하세요'; hint = '바로 위 ‘직업 확인하기’를 누르세요. 첫날은 낮 대화부터 시작해요.'; }
+    else if (g.phase === 'reveal') { title = '내 직업을 먼저 확인하세요'; hint = '‘직업 카드 보기’를 누르면 내 카드를 다시 볼 수 있어요. 첫날은 낮 대화부터 시작해요.'; }
     else if (g.phase === 'discussion') { title = '친구들과 이야기해보세요'; hint = '누가 마피아일까요? 오른쪽 또는 아래 채팅에서 이야기해요. 시간이 끝나면 투표를 시작해요.'; }
     else if (g.phase === 'vote') { title = '누구를 추방할까요?'; hint = '대상을 고른 뒤 선택을 확정하세요. 동률·기권 최다이면 추방하지 않아요. 마감 전 변경할 수 있어요.'; }
     else if (g.phase === 'night') {
@@ -157,8 +194,9 @@
   }
   function renderEvents() { $('events').replaceChildren(); const events = state.game?.events; if (!events) $('events').append(node('li', '', '친구들이 모이면 이야기가 시작돼요.')); else for (const e of events.slice(-8).reverse()) $('events').append(node('li', '', e.text)); }
   function updateTimer() {
-    const g = state?.game; if (!g || g.winner) { $('timer').textContent = ''; return; }
+    const g = state?.game; if (!g || g.winner) { $('timer').textContent = ''; $('role-card-clock').textContent = g?.winner ? '마을의 이야기가 끝났어요.' : ''; return; }
     const n = Math.max(0, Math.ceil((g.deadline - Date.now() - offset) / 1000)); $('timer').textContent = n ? Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0') : '진행 중…'; $('timer').classList.toggle('urgent', n <= 10);
+    $('role-card-clock').textContent = g.phase === 'reveal' ? (n ? n + '초 후 낮이 시작돼요 · 직업 카드는 나중에도 볼 수 있어요.' : '낮이 시작됩니다…') : '카드를 닫고 ' + (PHASES[g.phase] || '게임') + '에 참여하세요.';
   }
   function currentChannel() { return state ? (state.game?.channels || ['all'])[0] : null; }
   function updateChat() {
@@ -178,7 +216,18 @@
   $('ready').onclick = () => send({type:'ready', ready:!state.players.find(p => p.id === state.you)?.ready});
   $('start').onclick = () => send({type:'start'}); $('rematch').onclick = () => send({type:'rematch'});
   $('soldier').onchange = () => { if (!send({type:'settings', soldier:$('soldier').checked})) render(); };
-  $('reveal-role').onclick = () => { roleOpen = !roleOpen; renderRole(); };
+  $('reveal-role').onclick = openRoleCard;
+  $('role-close').onclick = closeRoleCard; $('role-confirm').onclick = closeRoleCard;
+  $('role-dialog').addEventListener('cancel', e => { e.preventDefault(); closeRoleCard(); });
+  $('role-flip').onclick = () => {
+    if (cardRevealed || !state?.game) return;
+    cardRevealed = true; paintRoleCard(); $('role-card').classList.add('is-revealed');
+    $('role-card-front').setAttribute('aria-hidden', 'false'); $('role-card-front').inert = false;
+    $('role-dialog-title').textContent = '당신의 비밀 직업';
+    $('role-dialog-hint').textContent = '정체를 숨기고, 마을의 이야기를 시작하세요.';
+    $('role-confirm').hidden = false; $('role-confirm').focus();
+    $('role-flip').inert = true; $('role-flip').setAttribute('aria-hidden', 'true');
+  };
   $('submit').onclick = () => {
     const g = state?.game; if (!g?.canAct || submitting) return; const target = chosen !== undefined ? chosen : g.submitted ? g.selected : undefined; if (target === undefined) return;
     if (send({type:'choose', phaseId:g.phaseId, target})) { submitting = true; renderAction(); renderSeats(); clearTimeout(pendingTimer); pendingTimer = setTimeout(() => { submitting = false; if (state) render(); status('저장 확인이 늦어요. 표시된 선택을 확인해주세요.', true); }, 5000); }
