@@ -62,3 +62,16 @@ test('hard deadlines cannot advance early; no-action games terminate in 20 days'
   const g=game(['mafia','police','doctor','citizen','citizen']);assert.equal(C.advance(g,1),false);
   for(let i=0;i<150&&!g.winner;i++) step(g);assert.equal(g.winner,'draw');assert.equal(g.day,20);
 });
+
+test('untimed days never expire; reveal, results and nights still use deadlines across days',()=>{
+ const g=C.create(players(5),{dayUntimed:true},0);g.players.forEach((p,i)=>p.role=i===4?'mafia':'citizen');
+ assert.equal(g.deadline,10000);C.advance(g,10000);assert.equal(g.phase,'discussion');assert.equal(g.deadline,null);
+ assert.equal(C.advance(g,10**12),false);assert.equal(g.phase,'discussion');
+ g.deadline=20000;C.advance(g,20000);assert.equal(g.phase,'vote');assert.equal(g.deadline,null);
+ C.act(g,'p0',{phaseId:g.phaseId,target:null});assert.equal(C.advance(g,10**12),false);assert.equal(g.choices.p0,null);
+ g.deadline=30000;C.advance(g,30000);assert.equal(g.phase,'verdict');assert.equal(g.deadline,36500);
+ C.advance(g,36500);assert.equal(g.phase,'night');assert.equal(g.deadline,66500);
+ C.advance(g,66500);assert.equal(g.phase,'dawn');assert.equal(g.deadline,73000);
+ C.advance(g,73000);assert.equal(g.day,2);assert.equal(g.phase,'discussion');assert.equal(g.deadline,null);
+ assert.equal(C.view(g,'p0').deadline,null);assert.equal(C.advance(g,10**12),false);
+});

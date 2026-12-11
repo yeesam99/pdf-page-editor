@@ -93,3 +93,21 @@ test('phase-end votes retain on reconnect and recalculate the majority after a d
  const resume=await client();resume.send({type:'resume',code,token:clients[1].token});await resume.next(m=>m.type==='joined');assert.equal((await resume.next(m=>m.type==='state')).endVote.voted,true);
  clients[0].send({type:'leave'});await clients[0].next(m=>m.type==='left');assert.equal(r.game.phase,'vote');
 });
+
+test('untimed day setting is host-only, resets readiness, preserves other options and advances only with a majority',async t=>{
+ const {clients,r,client,code}=await setup(t,5);const [a,b,c]=clients;
+ b.send({type:'settings',dayUntimed:true});await b.next(m=>m.type==='error');assert.equal(r.options.dayUntimed,false);
+ b.send({type:'ready',ready:true});await b.next(m=>m.type==='state'&&m.players.find(p=>p.id===m.you).ready);
+ a.send({type:'settings',dayUntimed:true});await a.next(m=>m.type==='state'&&m.options.dayUntimed);assert.ok(r.players.every(p=>!p.ready));assert.equal(r.options.soldier,false);
+ a.send({type:'settings',soldier:true});await a.next(m=>m.type==='state'&&m.options.soldier);assert.equal(r.options.dayUntimed,true);
+ a.send({type:'settings',soldier:false,dayUntimed:'yes'});await a.next(m=>m.type==='error');assert.equal(r.options.soldier,true);
+ await start(clients);r.game.deadline=Date.now()-1;await a.next(m=>m.type==='state'&&m.game?.phase==='discussion');assert.equal(r.game.deadline,null);
+ const id=r.game.phaseId;
+ for(const p of [b,c]){p.queue.length=0;p.send({type:'end_phase_vote',phaseId:id,agree:true});await p.next(m=>m.type==='state'&&m.endVote?.voted);}
+ assert.equal(r.game.phase,'discussion');assert.equal(r.game.deadline,null);
+ const resumed=await client();resumed.send({type:'resume',code,token:c.token});await resumed.next(m=>m.type==='joined');const snapshot=await resumed.next(m=>m.type==='state');assert.equal(snapshot.options.dayUntimed,true);assert.equal(snapshot.game.deadline,null);assert.equal(snapshot.endVote.voted,true);
+ a.send({type:'end_phase_vote',phaseId:id,agree:true});await a.next(m=>m.type==='state'&&m.game?.phase==='vote');assert.equal(r.game.deadline,null);
+ a.send({type:'settings',dayUntimed:false});await a.next(m=>m.type==='error');assert.equal(r.options.dayUntimed,true);
+ for(const p of [a,b,resumed]){p.queue.length=0;p.send({type:'end_phase_vote',phaseId:r.game.phaseId,agree:true});await p.next(m=>m.type==='state'&&(m.endVote?.voted||m.game?.phase==='verdict'));}
+ assert.equal(r.game.phase,'verdict');assert.equal(typeof r.game.deadline,'number');
+});
